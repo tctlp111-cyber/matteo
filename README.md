@@ -50,3 +50,22 @@ Jedes eigene Rezept bekommt automatisch ein echtes Foto (TheMealDB, Openverse, W
 Fotos werden nur online angezeigt, nicht aufs Handy geladen. Auf dem Gerät bleiben nur deine eigenen Angaben als Text (Profil, Plan, gespeicherte Rezepte – wenige KB) und Fotos, die du selbst aufnimmst. Schlüssel (Gemini, Spoonacular, Pexels) bleiben nur auf deinem Gerät. Unter **Einstellungen → Sicherung** kannst du ein Backup exportieren und wieder importieren.
 
 Datenquellen: Wikibooks-Kochbuch (CC BY-SA), TheMealDB, DummyJSON, Spoonacular (optional), [Open Food Facts](https://world.openfoodfacts.org) (Lebensmittel & Barcodes, ODbL), Google Gemini (KI). Barcode-Scanner: html5-qrcode (Apache-2.0).
+
+## Video-Helfer für TikTok & Instagram (kostenlos)
+
+Browser dürfen TikTok- und Instagram-Seiten nicht auslesen, und Gemini kann TikTok-Links nicht selbst ansehen.
+Deshalb gibt es einen kleinen Helfer (`helfer/worker.js`), der als **Cloudflare Worker** im eigenen, kostenlosen
+Cloudflare-Konto läuft (Gratis-Tarif: 100.000 Aufrufe pro Tag). Er
+
+1. öffnet den geteilten Link (auch Kurzlinks wie `vm.tiktok.com/…`),
+2. holt Beschreibung, Titelbild und die Videodatei (bei TikTok notfalls über den öffentlichen Dienst tikwm.com),
+3. lädt das Video mit dem Gemini-Schlüssel der App direkt zu Gemini hoch.
+
+Die App lässt die KI dann Bild und Ton des Videos auswerten. Der Helfer speichert nichts und nimmt nur Anfragen
+von der Matteo-Adresse an.
+
+**Einrichten:** In Matteo unter *Einstellungen → Rezepte aus Instagram & TikTok → Video-Helfer* der Anleitung folgen:
+Worker „matteo-helfer“ mit der Hello-World-Vorlage anlegen, Code per „Code kopieren“ einfügen, bereitstellen,
+Adresse (`…workers.dev`) in Matteo eintragen.
+
+Instagram zeigt viele Beiträge nur angemeldet – dann nutzt Matteo die Beschreibung oder fällt auf den bisherigen Weg zurück.

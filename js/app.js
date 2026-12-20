@@ -91,8 +91,35 @@ async function videoPart(file,onStep){const mime=(file.type==='video/quicktime'|
   const st=await fetch(`${GB}/upload/v1beta/files`,{method:'POST',headers:{'x-goog-api-key':S.key,'X-Goog-Upload-Protocol':'resumable','X-Goog-Upload-Command':'start','X-Goog-Upload-Header-Content-Length':String(file.size),'X-Goog-Upload-Header-Content-Type':mime,'Content-Type':'application/json'},body:JSON.stringify({file:{display_name:'teller-video'}})});
   const url=st.headers.get('x-goog-upload-url');if(!st.ok||!url)throw{message:'Großes Video konnte nicht hochgeladen werden. Kürze es auf unter 18 MB und versuch es erneut.'};
   const up=await fetch(url,{method:'POST',headers:{'X-Goog-Upload-Offset':'0','X-Goog-Upload-Command':'upload, finalize'},body:file});const info=await up.json().catch(()=>({}));let f=info.file;if(!f)throw{message:'Upload fehlgeschlagen'};
-  for(let i=0;i<60&&f.state==='PROCESSING';i++){onStep&&onStep('Gemini verarbeitet das Video …');await sleep(2500);f=await(await fetch(`${GB}/v1beta/${f.name}`,{headers:{'x-goog-api-key':S.key}})).json()}
-  if(f.state==='FAILED')throw{message:'Gemini konnte das Video nicht verarbeiten'};return{file_data:{mime_type:mime,file_uri:f.uri}}}
+  await waitFile(f,()=>onStep&&onStep('Gemini verarbeitet das Video …'));return{file_data:{mime_type:mime,file_uri:f.uri}}}
+async function waitFile(f,onStep){let x={name:f.name,state:f.state||'PROCESSING'};
+  for(let i=0;i<70&&x.state==='PROCESSING';i++){onStep&&onStep();await sleep(i<3?1500:2500);const r=await fetch(`${GB}/v1beta/${f.name}`,{headers:{'x-goog-api-key':S.key}});x=await r.json().catch(()=>({}));if(!r.ok)throw{message:'Video ist bei Gemini nicht angekommen'}}
+  if(x.state==='FAILED')throw{message:'Gemini konnte das Video nicht verarbeiten'};if(x.state==='PROCESSING')throw{message:'Gemini braucht zu lange für das Video – bitte gleich noch einmal versuchen.'};return x}
+/* ---------- your own link helper (Cloudflare Worker): fetches TikTok/Instagram video + caption ---------- */
+const isSocial=u=>{try{return /(^|\.)(tiktok\.com|instagram\.com|instagr\.am)$/i.test(new URL(u).hostname)}catch(e){return false}};
+const hlpUrl=u=>{u=String(u||'').trim().replace(/\/+$/,'');if(!u)return'';if(!/^https?:\/\//i.test(u))u='https://'+u;return u.replace(/\/(ping|media)$/,'')};
+let HLP_CODE='';
+function loadHlpCode(){if(HLP_CODE)return;fetch('helfer/worker.js',{cache:'no-cache'}).then(r=>r.ok?r.text():'').then(t=>{HLP_CODE=t}).catch(()=>{})}
+async function viaHelper(url,t){const pf=/tiktok/i.test(url)?'TikTok':'Instagram';
+  IMP.step=`Video wird von ${pf} geholt …`;sheetRender();let m;
+  try{const r=await tmo(fetch(S.helper+'/media',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':S.key},body:JSON.stringify({url})}),100000);m=await r.json()}
+  catch(e){IMP.hlpErr='Dein Helfer war nicht erreichbar.';return null}
+  if(!m?.ok){IMP.hlpErr=m?.error||'Der Helfer konnte den Beitrag nicht lesen.';return null}
+  if(m.thumbData&&/^data:image\//.test(m.thumbData)){try{IMP.frame=await(await fetch(m.thumbData)).blob()}catch(e){}}
+  if(!IMP.frame&&okImg(m.thumb))IMP.thumb=m.thumb;
+  const cap=m.caption?`\nBeschreibung des Beitrags von ${m.author||pf}:\n---\n${String(m.caption).slice(0,5000)}\n---`:'';
+  const own=t?`\nZusätzlicher Text:\n---\n${t.slice(0,4000)}\n---`:'';
+  const files=[...(m.video?[m.video]:[]),...(m.images||[])].filter(f=>f&&f.uri);
+  if(files.length){try{
+      IMP.step='Gemini bereitet das Video vor …';sheetRender();
+      for(const f of files)await waitFile(f,()=>{});
+      IMP.step=m.video?'KI sieht sich das Video an …':'KI sieht sich die Bilder an …';sheetRender();
+      const what=m.video?`Das ist ein Kochvideo von ${pf}. Sieh dir Bild UND Ton genau an: welche Zutaten werden gezeigt, eingeblendet oder gesagt, in welchen Mengen, und in welchen Schritten wird gekocht?`:`Das sind die Bilder eines Rezept-Beitrags von ${pf} (Zutaten und Schritte stehen oft im Bild).`;
+      return await gem({parts:[...files.map(f=>({file_data:{mime_type:f.mime,file_uri:f.uri}})),txt(`${what} Nutze auch die Beschreibung. Schreibe das vollständige Rezept auf. Fehlende Mengen realistisch schätzen und in note erwähnen.${cap}${own}\nimg = null. ${RJSON}`)],json:true})}
+    catch(e){if(!m.caption)throw e}}
+  if(!m.caption)return null;
+  IMP.step='KI liest die Beschreibung …';sheetRender();
+  return await gem({parts:[txt(`Das ist die Beschreibung eines Rezept-Beitrags von ${pf} (das Video selbst war nicht abrufbar). Erstelle daraus das Rezept. Fehlende Mengen realistisch schätzen und in note erwähnen.${cap}${own}\nimg = null. ${RJSON}`)],json:true})}
 const aiErr=e=>'Das hat nicht geklappt: '+(e?.message||'unbekannter Fehler');
 
 /* ---------- external databases ---------- */
@@ -661,6 +688,21 @@ VIEWS.mehr=()=>`<section class="band"><div class="wrap"><h1>Mehr</h1></div></sec
   <div class="wrap stackv"><div class="tiles">${[['angebote','tag','Angebote','KI sucht Prospekt-Deals'],['fortschritt','chart','Fortschritt','Gewicht & Statistik'],['coach','chat','KI-Coach','Fragen rund ums Essen'],['profil','user','Profil & Ziele','Kalorien, Makros, Ernährung'],['einstellungen','gear','Einstellungen','KI, Teilen, Sicherung']].map(([h,i,t,s])=>`<a class="tile" href="#${h}">${ic(i,26)}<b>${t}</b><small>${s}</small></a>`).join('')}</div>
   ${standalone()?'':`<section class="card soft"><h3>Matteo auf den Home-Bildschirm</h3><ol class="how"><li>Öffne diese Seite in <b>Safari</b>.</li><li>Tippe unten auf das Teilen-Symbol (Quadrat mit Pfeil).</li><li>Wähle <b>„Zum Home-Bildschirm“</b> und dann „Hinzufügen“.</li></ol><p class="note">Das ist nur ein Symbol wie ein Lesezeichen – es wird nichts heruntergeladen. Matteo öffnet sich damit ohne Browserleiste und läuft online.</p></section>`}
   </div>`;
+function helperBox(){loadHlpCode();
+  return `<h4 style="margin:16px 0 4px">${S.helper?ic('check',18)+' Video-Helfer verbunden':'Video-Helfer (kostenlos)'}</h4>
+  <p class="empty">${S.helper?`Matteo holt TikTok- und Instagram-Videos über <b>${esc(S.helper.replace(/^https:\/\//,''))}</b>, damit die KI das ganze Video ansehen kann.`:'Damit die KI bei TikTok und Instagram das ganze Video sieht und hört, braucht Matteo einen kleinen Helfer im Internet. Er läuft kostenlos in deinem eigenen Cloudflare-Konto (100.000 Aufrufe pro Tag gratis) und speichert nichts.'}</p>
+  ${S.helper?`<div class="row wrapx" style="margin-top:8px"><button class="btn sm soft" data-act="hlpTest">Verbindung testen</button><button class="btn sm ghost" data-act="hlpDel">Trennen</button></div>`:''}
+  <details ${S.helper?'':'open'} style="margin-top:10px"><summary><b>${S.helper?'Helfer neu einrichten':'So richtest du ihn ein (ca. 5 Min.)'}</b></summary>
+  <ol class="how">
+   <li>Auf <a href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener">dash.cloudflare.com</a> ein kostenloses Konto anlegen und die E-Mail bestätigen.</li>
+   <li>Links im Menü <b>„Compute (Workers)“</b> bzw. <b>„Workers & Pages“</b> öffnen → <b>„Erstellen“</b> → <b>„Hello World“</b>-Vorlage wählen.</li>
+   <li>Als Namen <b>matteo-helfer</b> eingeben und auf <b>„Bereitstellen“</b> tippen.</li>
+   <li>Hier auf <b>„Code kopieren“</b> tippen: <button type="button" class="btn sm acc" data-act="hlpCopy">${ic('paste',18)} Code kopieren</button></li>
+   <li>Bei Cloudflare auf <b>„Code bearbeiten“</b> tippen, im Editor <b>alles markieren und löschen</b>, den kopierten Code einfügen und auf <b>„Bereitstellen“</b> tippen.</li>
+   <li>Die Adresse deines Helfers kopieren (sie endet auf <b>.workers.dev</b>), unten einfügen und auf <b>„Verbinden“</b> tippen.</li>
+  </ol>
+  <form data-form="helper" class="row" style="margin-top:10px"><input id="hlpIn" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://matteo-helfer.dein-name.workers.dev" value="${esc(S.helper||'')}" aria-label="Adresse des Helfers"><button class="btn acc">Verbinden</button></form>
+  <p class="note">Tipp: Am Computer oder iPad geht das Einrichten am bequemsten, am iPhone klappt es aber auch. Der Code steht auch <a href="helfer/worker.js" target="_blank" rel="noopener">hier zum Ansehen</a>.</p></details>`}
 VIEWS.einstellungen=()=>{const base=location.origin+location.pathname;
   return `<section class="band"><div class="wrap"><h1>Einstellungen</h1></div></section>
   <div class="wrap stackv">
@@ -692,13 +734,14 @@ VIEWS.einstellungen=()=>{const base=location.origin+location.pathname;
   <section class="card"><h3>Rezepte aus Instagram & TikTok</h3>
   <p class="empty">Teile ein Rezept-Video, und Matteo macht daraus automatisch ein Rezept mit Zutaten, Schritten, Nährwerten und Personen-Umrechnung. Es landet direkt in „Meine Rezepte“.</p>
   <ol class="how"><li>In Instagram oder TikTok beim Video <b>Teilen → Link kopieren</b>.</li><li>Zu Matteo wechseln – unten erscheint <b>„Rezept-Link kopiert? Einfügen“</b>. Antippen, dann im kleinen iOS-Feld noch einmal <b>Einfügen</b>.</li><li>Fertig: Die KI liest den Beitrag und speichert das Rezept.</li></ol>
+  <div class="hlp" id="hlpBox">${helperBox()}</div>
   <label class="row" style="display:flex;margin-top:10px;font-weight:500"><input type="checkbox" id="clipBar" ${S.clipBar===false?'':'checked'}> „Einfügen“-Leiste beim Öffnen zeigen</label>
   <label class="row" style="display:flex;margin-top:8px;font-weight:500"><input type="checkbox" id="impAuto" ${S.impAuto===false?'':'checked'}> Rezepte aus Links sofort speichern (ohne Vorschau)</label>
   <details style="margin-top:12px"><summary><b>Direkt im Teilen-Menü (Kurzbefehl)</b></summary>
   <p class="empty" style="margin-top:8px">Apple zeigt Web-Apps nicht im Teilen-Menü. Mit diesem Kurzbefehl steht dort „Zu Matteo“. Er öffnet Matteo in <b>Safari</b> – nutze Matteo dann auch in Safari (z. B. als Lesezeichen/Favorit). Das Symbol auf dem Home-Bildschirm hat bei iOS einen eigenen, getrennten Speicher; dort nimm lieber „Link kopieren“ wie oben.</p>
   <ol class="how"><li>App <b>Kurzbefehle</b> → <b>+</b> → oben auf den Namen tippen → <b>„Zu Matteo“</b>.</li><li>Unten auf <b>(i)</b> → <b>Im Share-Sheet anzeigen</b> einschalten. Oben bei „Empfangen“ nur <b>URLs</b> und <b>Text</b> lassen.</li><li>Aktion <b>„URL-Codierung“</b> hinzufügen (Eingabe: <b>Kurzbefehleingabe</b>, Modus „Codieren“).</li><li>Aktion <b>„Text“</b> hinzufügen und eintragen: <code>${esc(base)}?url=</code> – direkt dahinter die Variable <b>„URL-codierter Text“</b> einsetzen.</li><li>Aktion <b>„URLs öffnen“</b> hinzufügen (Eingabe: Text). Fertig.</li></ol>
   <p class="note">Danach in Instagram/TikTok: Teilen → (ggf. „Mehr“) → <b>Zu Matteo</b>. Matteo öffnet sich und erstellt das Rezept automatisch.</p></details>
-  <p class="empty" style="margin-top:12px"><b>Am genauesten:</b> Video in den Fotos sichern (TikTok: Teilen → Video speichern) und in Matteo unter <b>Rezepte → Meine → Aus Video</b> wählen. Dann sieht die KI Bild und Ton.</p></section>
+  ${S.helper?'':'<p class="empty" style="margin-top:12px"><b>Ohne Helfer:</b> Video in den Fotos sichern (TikTok: Teilen → Video speichern) und in Matteo unter <b>Rezepte → Meine → Aus Video</b> wählen. Dann sieht die KI ebenfalls Bild und Ton.</p>'}</section>
   <section class="card"><details id="spCard" ${S.spoon?'':''}><summary class="row" style="display:flex"><h3 class="sp" style="display:inline">Mehr Rezepte (Spoonacular)</h3>${S.spoon?'<span class="tag">aktiv</span>':'<span class="tag acc">gratis</span>'}</summary>
   <p class="empty" style="margin-top:8px">Über 5.000 Rezepte mit Fotos, Schritt-für-Schritt-Anleitung und genauen Nährwerten. Der Gratis-Zugang reicht für viele Suchen am Tag. Die Rezepte sind englisch – mit KI übersetzt Matteo sie beim Öffnen.</p>
   <ol class="how"><li>Auf <a href="https://spoonacular.com/food-api/console#Dashboard" target="_blank" rel="noopener">spoonacular.com/food-api</a> kostenlos registrieren (Plan „Free“).</li><li>Im Bereich <b>Profile</b> den <b>API Key</b> kopieren und hier einfügen.</li></ol>
@@ -837,7 +880,7 @@ function importSheet(){const err=IMP.err?`<p>${esc(IMP.err)}</p>`:'',busy=IMP.bu
     body=`<div class="calc"><div class="preview"><span class="mini">${img?`<img src="${esc(img)}" alt="" referrerpolicy="no-referrer" data-fb="">`:pic(r)}</span><div><b style="font-size:18px">${esc(r.t)}</b><br><small>${deN(r.kcal)} kcal pro Portion · ${r.ing.length} Zutaten · ${r.st.length} Schritte · Original für ${r.srv} ${r.srv===1?'Person':'Personen'}</small></div></div>${IMP.conf==='niedrig'?`<p style="margin:0" class="tag acc">Unsicher: ${esc(IMP.note||'Die KI konnte nur wenig vom Original lesen.')}</p><small>Tipp: Speichere das Video in deinen Fotos und nutze den Tab „Video“ – dann sieht die KI das ganze Video.</small>`:IMP.note?`<small>${esc(IMP.note)}</small>`:''}
     <ul class="ing" style="margin:0">${r.ing.slice(0,6).map(i=>`<li><span>${esc(i[0])}</span><span>${esc(ingAmt(i,1))}</span></li>`).join('')}${r.ing.length>6?`<li><span class="mut">+ ${r.ing.length-6} weitere</span><span></span></li>`:''}</ul>
     <div class="row"><button class="btn sp" data-act="impSave">Rezept speichern</button><button class="btn soft" data-act="impDiscard">Verwerfen</button></div></div>`}
-  else if(IMP.tab==='link')body=`<form data-form="impLink" style="display:grid;gap:10px"><label>Link zum Rezept (Instagram, TikTok, YouTube oder Webseite)<div class="row"><input id="impU" type="url" inputmode="url" placeholder="https://www.instagram.com/reel/…" value="${esc(IMP.url||'')}" autocomplete="off"><button type="button" class="btn soft" data-act="pasteLink" aria-label="Aus Zwischenablage einfügen">${ic('paste',20)}</button></div></label><label>Beschreibung (optional)<textarea id="impT" placeholder="Hast du die Beschreibung des Posts kopiert? Dann füge sie hier ein – das macht das Rezept genauer.">${esc(IMP.text||'')}</textarea></label><button class="btn acc" ${busy?'disabled':''}>${busy?'<i class="spin"></i> '+esc(IMP.step||'Lese Rezept …'):ic('spark',20)+' Rezept erstellen'}</button></form><p class="note">Die KI liest Beschreibung, Titel und – bei YouTube – das ganze Video. Instagram und TikTok zeigen ihre Videos nicht für andere Apps frei; für die genaueste Erkennung nutze den Tab „Video“.</p>`;
+  else if(IMP.tab==='link')body=`<form data-form="impLink" style="display:grid;gap:10px"><label>Link zum Rezept (Instagram, TikTok, YouTube oder Webseite)<div class="row"><input id="impU" type="url" inputmode="url" placeholder="https://www.instagram.com/reel/…" value="${esc(IMP.url||'')}" autocomplete="off"><button type="button" class="btn soft" data-act="pasteLink" aria-label="Aus Zwischenablage einfügen">${ic('paste',20)}</button></div></label><label>Beschreibung (optional)<textarea id="impT" placeholder="Hast du die Beschreibung des Posts kopiert? Dann füge sie hier ein – das macht das Rezept genauer.">${esc(IMP.text||'')}</textarea></label><button class="btn acc" ${busy?'disabled':''}>${busy?'<i class="spin"></i> '+esc(IMP.step||'Lese Rezept …'):ic('spark',20)+' Rezept erstellen'}</button></form>${S.helper?`<p class="note">${ic('check',16)} Bei TikTok und Instagram holt dein Helfer das Video, und die KI sieht und hört es sich an. YouTube-Videos schaut sich die KI direkt an.</p>`:`<div class="hlphint"><b>Ganze Videos von TikTok & Instagram</b><p>Richte einmal deinen kostenlosen Helfer ein (ca. 5 Minuten). Dann reicht der Link – die KI sieht und hört das ganze Video.</p><button type="button" class="btn sm acc" data-act="hlpGo">Helfer einrichten</button></div>`}`;
   else if(IMP.tab==='video')body=`<form data-form="impVideo" style="display:grid;gap:10px"><label class="btn soft">${ic('video',20)} ${IMP.video?'Anderes Video wählen':'Video aus Fotos wählen'}<input type="file" accept="video/*" id="impVid" hidden></label>${IMP.videoUrl?`<video class="vprev" src="${IMP.videoUrl}" controls playsinline muted></video><small>${esc(IMP.video.name||'Video')} · ${deN(IMP.video.size/1048576,1)} MB</small>`:''}<label>Beschreibung (optional)<textarea id="impT" placeholder="Beschreibung oder Link des Posts, falls vorhanden">${esc(IMP.text||'')}</textarea></label><button class="btn acc" ${busy||!IMP.video?'disabled':''}>${busy?'<i class="spin"></i> '+esc(IMP.step||'KI sieht sich das Video an …'):ic('spark',20)+' Rezept aus Video erstellen'}</button></form><p class="note">So geht's: In TikTok „Teilen → Video speichern“, bei Instagram Reels über „Teilen → In Fotos sichern“ (falls angeboten) oder per Bildschirmaufnahme. Die KI wertet Bild und Ton aus; das Titelbild wird aus dem Video genommen.</p>`;
   else if(IMP.tab==='photo')body=`<form data-form="impPhoto" style="display:grid;gap:10px"><label class="btn soft">${ic('cam',20)} ${IMP.photo?'Anderes Foto wählen':'Foto eines Gerichts, einer Kochbuchseite oder eines Screenshots'}<input type="file" accept="image/*" id="impPh" hidden></label>${IMP.photoUrl?`<img src="${IMP.photoUrl}" alt="Gewähltes Foto" style="border-radius:16px;max-height:220px;object-fit:cover;width:100%">`:''}<button class="btn acc" ${busy||!IMP.photo?'disabled':''}>${busy?'<i class="spin"></i> Erkenne …':ic('spark',20)+' Rezept daraus machen'}</button></form>`;
   else if(IMP.tab==='fridge')body=`<form data-form="impFridge" style="display:grid;gap:10px"><label>Was hast du da?<textarea id="impF" placeholder="z. B. 3 Eier, halbe Zucchini, Feta, Reis vom Vortag, Paprika" autofocus></textarea></label><button class="btn acc" ${busy?'disabled':''}>${busy?'<i class="spin"></i> Überlege …':ic('spark',20)+' Rezept vorschlagen'}</button><p class="note">Berücksichtigt deine Ernährungsform (${esc(prof().diet)}) und dein Kalorienziel.</p></form>`;
@@ -1023,6 +1066,11 @@ const ACT={
   cookClose:()=>{clearInterval(CK.iv);$('#cook').hidden=true;$('#cook').innerHTML='';try{wakeLock?.release()}catch(e){}wakeLock=null},
   import:a=>{const t=a.dataset.t;IMP={tab:t,url:'',text:'',res:null,busy:false,err:''};openSheet(importSheet)},
   impTab:a=>{IMP.tab=a.dataset.t;IMP.err='';IMP.res=null;IMP.frame=null;IMP.frameUrl='';sheetRender()},
+  hlpGo:()=>{closeSheet();location.hash='einstellungen';setTimeout(()=>{const b=$('#hlpBox');b&&b.scrollIntoView({behavior:'smooth',block:'start'})},350)},
+  hlpCopy:()=>{const done=()=>toast('Code kopiert – jetzt bei Cloudflare einfügen');const fail=()=>toast('Kopieren ging nicht – öffne „hier zum Ansehen“ und kopiere ihn dort');
+    try{if(HLP_CODE)navigator.clipboard.writeText(HLP_CODE).then(done,fail);else navigator.clipboard.write([new ClipboardItem({'text/plain':fetch('helfer/worker.js').then(r=>r.text()).then(t=>{HLP_CODE=t;return new Blob([t],{type:'text/plain'})})})]).then(done,fail)}catch(e){fail()}},
+  hlpTest:async()=>{try{const r=await tmo(fetch(S.helper+'/ping'),12000);const j=await r.json();if(j?.name!=='matteo-helfer')throw 0;toast('Helfer antwortet – alles bereit')}catch(e){toast('Helfer antwortet nicht. Ist die Adresse richtig?')}},
+  hlpDel:()=>{S={...S,helper:''};saveS();toast('Helfer getrennt');render()},
   pasteLink:async()=>{const u=await readClipboardUrl();if(u===null){IMP.err='Kein Zugriff auf die Zwischenablage – halte im Feld gedrückt und wähle „Einfügen“.'}else if(!u){IMP.err='In der Zwischenablage ist kein Link.'}else{IMP.url=u;IMP.err=''}sheetRender()},
   impSave:async()=>{const r=IMP.res;await finishImport(r);closeSheet();RT='mine';RF='alle';render();DR={id:r.id,por:Math.max(1,prof().people)};openSheet(recipeSheet,true);toast('Rezept gespeichert')},
   impDiscard:()=>{IMP.res=null;sheetRender()},
@@ -1052,6 +1100,11 @@ const ACT={
 
 /* ---------- forms ---------- */
 const FORMS={
+  helper:async()=>{const u=hlpUrl($('#hlpIn').value);if(!u)return;const b=$('[data-form=helper] button');if(b){b.disabled=true;b.innerHTML='<i class="spin"></i>'}
+    try{const r=await tmo(fetch(u+'/ping'),12000);const j=await r.json().catch(()=>null);
+      if(j?.name!=='matteo-helfer')throw{message:'Unter dieser Adresse läuft nicht der Matteo-Helfer. Hast du den Code eingefügt und auf „Bereitstellen“ getippt?'};
+      S={...S,helper:u};await saveS();toast('Helfer verbunden');render()}
+    catch(e){toast(e?.message||'Helfer nicht erreichbar – prüfe die Adresse (endet auf .workers.dev).');if(b){b.disabled=false;b.textContent='Verbinden'}}},
   spoon:async()=>{const k=$('#spIn').value.trim();if(!k||k.startsWith('••'))return;try{const r=await tmo(fetch(SPA+'/recipes/complexSearch?number=1&query=pasta&apiKey='+encodeURIComponent(k)),15000);if(r.status===401)throw new Error('Schlüssel ungültig');if(r.status===402)throw new Error('Tageslimit schon erreicht');if(!r.ok)throw new Error('Fehler '+r.status);S={...S,spoon:k};await saveS();SP={res:{},busy:'',err:'',list:[]};toast('Spoonacular verbunden – tausende Rezepte mehr');spSearch('');render()}catch(e){toast('Spoonacular: '+(e.message||'nicht erreichbar'))}},
   calSave:()=>{const g=id=>$('#'+id);const c={meals:g('cMeals').checked,water:g('cWater').checked,weigh:g('cWeigh').checked,week:g('cWeek').checked,tB:g('cTB').value||'08:00',tL:g('cTL').value||'12:30',tD:g('cTD').value||'18:30'};S={...S,cal:c};saveS();toast('Gespeichert')},
   pexels:async()=>{const k=$('#pxIn').value.trim();if(!k||k.startsWith('••'))return;try{const r=await fetch('https://api.pexels.com/v1/search?query=salad&per_page=1',{headers:{Authorization:k}});if(!r.ok)throw new Error('Schlüssel ungültig ('+r.status+')');S={...S,pexels:k};await saveS();toast('Pexels verbunden');ACT.phReset()}catch(e){toast('Pexels: '+(e.message||'nicht erreichbar'))}},
@@ -1066,12 +1119,14 @@ const FORMS={
     try{const img=await shrink(A.photo);const note=$('#phNote')?.value.trim();const{v}=await gemJSON({parts:[{inline_data:{mime_type:'image/jpeg',data:await toB64(img)}},txt(`Auf dem Foto ist eine Mahlzeit. Erkenne die einzelnen Lebensmittel, schätze die Portionsgrößen und die Nährwerte.${note?' Zusatzinfo: '+note:''} ${FOODJSON}`)]});A.res={items:cleanItems(v),hint:String(v?.hint||'').slice(0,200)}}catch(e){A.err=aiErr(e)}A.busy=false;sheetRender()},
   impLink:async()=>{if(!needAI())return;const u=($('#impU')?.value||IMP.url||'').trim();let t=($('#impT')?.value||IMP.text||'').trim();IMP.url=u;IMP.text=t;
     const url=firstUrl(u)||firstUrl(t);if(!url&&!t){IMP.err='Bitte einen Link oder Text einfügen.';sheetRender();return}
-    IMP.busy=true;IMP.err='';IMP.step='Lese Rezept …';sheetRender();
+    IMP.busy=true;IMP.err='';IMP.hlpErr='';IMP.frame=null;IMP.thumb='';IMP.step='Lese Rezept …';sheetRender();
     try{let r;const yt=url&&ytId(url);
-      if(yt){IMP.step='KI sieht sich das YouTube-Video an …';sheetRender();r=await gem({parts:[{file_data:{file_uri:`https://www.youtube.com/watch?v=${yt}`}},txt(`Das ist ein Kochvideo. Sieh dir Bild und Ton genau an und schreibe das vollständige Rezept auf.${t?' Beschreibung des Videos: '+t.slice(0,4000):''} img = null. ${RJSON}`)],json:true})}
+      if(!yt&&url&&S.helper&&isSocial(url))r=await viaHelper(url,t);
+      if(r){}
+      else if(yt){IMP.step='KI sieht sich das YouTube-Video an …';sheetRender();r=await gem({parts:[{file_data:{file_uri:`https://www.youtube.com/watch?v=${yt}`}},txt(`Das ist ein Kochvideo. Sieh dir Bild und Ton genau an und schreibe das vollständige Rezept auf.${t?' Beschreibung des Videos: '+t.slice(0,4000):''} img = null. ${RJSON}`)],json:true})}
       else{const oe=await tiktokInfo(url);if(oe){IMP.thumb=oe.img;if(oe.cap&&!t.includes(oe.cap.slice(0,40)))t=(t?t+'\n':'')+'Caption von '+oe.author+': '+oe.cap}
       r=await gem({parts:[txt(`${url?`Öffne diesen Link zu einem Rezept-Beitrag (Instagram, TikTok, Pinterest oder Webseite): ${url}\nLies Titel, Beschreibung/Caption, Untertitel und angepinnte Kommentare des Erstellers. Wenn die Seite nicht lesbar ist, nutze die Google-Suche, um genau diesen Beitrag bzw. das Rezept des Erstellers zu finden.`:''}${t?`\nText aus dem Beitrag:\n---\n${t.slice(0,6000)}\n---`:''}\nErstelle daraus das Rezept. Fehlen Mengen, schätze sie realistisch und sag das in note. img = URL des Vorschaubildes (og:image) des Beitrags, falls bekannt, sonst null. ${RJSON}`)],tools:url?[{url_context:{}},{google_search:{}}]:undefined,json:!url});}
-      const v=parseJSON(r.text);if(!v?.t||!Array.isArray(v.ing)||!v.ing.length)throw{message:'In dem Beitrag war kein Rezept zu finden. Kopiere die Beschreibung des Posts ins Feld „Beschreibung“ oder nutze den Tab „Video“.'};
+      const v=parseJSON(r.text);if(!v?.t||!Array.isArray(v.ing)||!v.ing.length)throw{message:(IMP.hlpErr?IMP.hlpErr+' ':'')+'In dem Beitrag war kein Rezept zu finden. Kopiere die Beschreibung des Posts ins Feld „Beschreibung“ oder nutze den Tab „Video“.'};
       IMP.res=normR(v,{url:/^https:\/\//.test(url)?url.slice(0,500):'',src:url?'':'Aus Text'});if(!IMP.res.imgUrl&&IMP.thumb)IMP.res.imgUrl=IMP.thumb;else if(IMP.res.imgUrl&&!(await loadsOk(IMP.res.imgUrl)))IMP.res.imgUrl=IMP.thumb||'';IMP.conf=v?.confidence;IMP.note=String(v?.note||'').slice(0,240)}
     catch(e){IMP.err=aiErr(e)}IMP.busy=false;
     /* straight into the cookbook: save and open it, the people stepper is right there */
