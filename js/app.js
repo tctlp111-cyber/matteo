@@ -3,6 +3,7 @@
 'use strict';
 /* ---------- helpers ---------- */
 const $=s=>document.querySelector(s);
+const $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const clone=o=>JSON.parse(JSON.stringify(o??null));
@@ -184,10 +185,13 @@ const pics=()=>D.meta.pics?.map||{};
 const photoOf=r=>{const x=pics()[r.id];return x&&x.u?x:null};
 const photoQ=r=>(r.q||PQ[r.id]||toEn(r.t)).trim();
 const okImg=u=>/^https:\/\/[^\s"'<>]+$/i.test(String(u||''));
+const FI=`class="fi" decoding="async" onload="this.classList.add('ld')"`;
+const hiRes=u=>{u=String(u||'');if(/themealdb\.com\/images\/media\/meals\//.test(u))return u.replace(/\/(preview|small|medium|large)$/,'');return u.replace(/(img\.spoonacular\.com\/recipes\/\d+)-\d+x\d+\./,'$1-636x393.')};
+const imgAttrs=(u,sizes)=>{u=hiRes(u);if(/themealdb\.com\/images\/media\/meals\//.test(u))return `src="${esc(u)}" srcset="${esc(u)}/large 350w, ${esc(u)} 700w" sizes="${sizes||'(max-width:640px) 50vw, 320px'}"`;return `src="${esc(u)}"`};
 function setPhoto(id,x){const m={...pics()};if(x)m[id]=x;else delete m[id];put('meta','pics',{map:m})}
-const pic=r=>{if(IMG[r.id])return `<img src="${IMG[r.id]}" alt="" loading="lazy">`;
-  if(r.imgUrl&&okImg(r.imgUrl))return `<img src="${esc(r.imgUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-fb="${esc(r.id||'')}">`;
-  const x=photoOf(r);if(x)return `<img src="${esc(x.u)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-fb="${esc(r.id||'')}" data-found="1">`;
+const pic=(r,sizes)=>{if(IMG[r.id])return `<img src="${IMG[r.id]}" alt="" loading="lazy" ${FI}>`;
+  if(r.imgUrl&&okImg(r.imgUrl))return `<img ${imgAttrs(r.imgUrl,sizes)} alt="" loading="lazy" ${FI} referrerpolicy="no-referrer" data-fb="${esc(r.id||'')}">`;
+  const x=photoOf(r);if(x)return `<img ${imgAttrs(x.u,sizes)} alt="" loading="lazy" ${FI} referrerpolicy="no-referrer" data-fb="${esc(r.id||'')}" data-found="1">`;
   queuePhoto(r);return plate(r).replace('<svg',`<svg data-pid="${esc(r.id||'')}"`)};
 document.addEventListener('error',e=>{const t=e.target;if(t.tagName==='IMG'&&t.dataset.fb!==undefined){const r=getR(t.dataset.fb)||(IMP.res?.id===t.dataset.fb?IMP.res:null)||CATI[t.dataset.fb];
   if(!r){t.remove();return}if(t.dataset.found)setPhoto(r.id,{none:Date.now()});else if(r.own&&D.recipes[r.id]?.imgUrl===t.getAttribute('src'))put('recipes',r.id,{...D.recipes[r.id],imgUrl:''});
@@ -245,7 +249,7 @@ VIEWS.heute=()=>{const d=cur,T=targets(),t=tot(d),goal=T.kcal+t.burn,x=day(d);
   <div class="macros">${mbar('Eiweiß',t.p,T.p,'p')}${mbar('Kohlenhydrate',t.c,T.c,'c')}${mbar('Fett',t.f,T.f,'f')}</div>
   </div></section>
   <div class="wrap stackv">
-  ${D.profile.me?'':`<div class="card soft row wrapx"><div class="sp"><h3>Willkommen bei Matteo</h3><small>Beantworte ein paar Fragen zu Ziel, Körper und Geschmack – dann berechnet Matteo deinen persönlichen Plan. Bis dahin gelten Beispielwerte (${deN(T.kcal)} kcal am Tag).</small></div><button class="btn" data-act="obStart">Jetzt starten</button></div>`}
+  ${D.profile.me?'':`<div class="card welcome"><span class="wico">${ic('spark',22)}</span><h3>Dein persönlicher Plan</h3><small>Ein paar Fragen zu Ziel, Körper und Geschmack – dann berechnet Matteo, was du jeden Tag brauchst. Bis dahin gelten Beispielwerte (${deN(T.kcal)} kcal am Tag).</small><button class="btn acc full" data-act="obStart">Jetzt starten</button></div>`}
   ${hasAI()?'':`<div class="card soft row wrapx"><div class="sp"><h3>KI freischalten</h3><small>Mit einem kostenlosen Gemini-Schlüssel macht Matteo aus Instagram- und TikTok-Videos Rezepte und erkennt Essen auf Fotos.</small></div><button class="btn acc" data-act="keySheet">${ic('spark',20)} Einrichten</button></div>`}
   ${MEALS.map(m=>mealCard(d,m,x,T)).join('')}
   ${ideas()}
@@ -352,7 +356,7 @@ const CATX={Soup:'Suppen',Salad:'Salate',Bread:'Brot'};
 /* one list for both sources */
 let ITEMS=null;
 function allItems(){if(ITEMS)return ITEMS;const out=[];
-  for(const m of CAT.list||[])out.push({k:'m'+m.idMeal,src:'mdb',t:deTitle(m),en:m.strMeal,img:m.strMealThumb,thumb:m.strMealThumb+'/preview',cat:m.strCategory,area:m.strArea&&m.strArea!=='Unknown'?m.strArea:'',m,txt:norm(deTitle(m))+' '+mText(m)+(m.strCategory||'').toLowerCase()+' '+(m.strArea||'').toLowerCase()});
+  for(const m of CAT.list||[])out.push({k:'m'+m.idMeal,src:'mdb',t:deTitle(m),en:m.strMeal,img:m.strMealThumb,thumb:m.strMealThumb,cat:m.strCategory,area:m.strArea&&m.strArea!=='Unknown'?m.strArea:'',m,txt:norm(deTitle(m))+' '+mText(m)+(m.strCategory||'').toLowerCase()+' '+(m.strArea||'').toLowerCase()});
   const MAP=D.meta.mdbDe?.map||{};const ext=(k,src,en,img,x,area)=>{const t=MAP[k]||en;out.push({k,src,t,en,img,thumb:img,cat:x.cat,area:area||'',m:x.m,x,kcal:x.kcal||num(x.caloriesPerServing),txt:norm(t)+' '+mText(x.m)+(x.cat||'').toLowerCase()+' '+String(area||'').toLowerCase()})};
   for(const x of DJ.list||[])ext('d'+x.id,'dj',x.name,x.image,x,x.cuisine);
   for(const x of SP.list)ext('s'+x.id,'sp',x.title,x.image,x,(x.cuisines||[])[0]);
@@ -371,7 +375,7 @@ function catFiltered(){const L=allItems();const q=norm(CAT.q),qe=q?toEn(CAT.q).t
   if(!q&&(p.likes||[]).length)out=out.map((it,i)=>[itemLike(it,p)*1000+(it.img?500:0)-i,it]).sort((a,b)=>b[0]-a[0]).map(x=>x[1]);
   return out}
 const CATI={};
-const mcard=it=>{CATI[it.k]=itemR(it);const r=CATI[it.k];const img=it.thumb?`<img src="${esc(it.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='${esc(it.img)}'">`:pic(r);
+const mcard=it=>{CATI[it.k]=itemR(it);const r=CATI[it.k];const img=it.thumb?`<img ${imgAttrs(it.thumb)} alt="" loading="lazy" ${FI} referrerpolicy="no-referrer" onerror="this.onerror=null;this.removeAttribute('srcset');this.src='${esc(it.img)}'">`:pic(r);
   return `<button class="rc" data-act="openC" data-k="${esc(it.k)}"><span class="pic">${img}<span class="badge">${it.src==='wb'?'<span class="tag">Deutsch</span>':it.src==='web'?`<span class="tag">${esc(it.site)}</span>`:''}${savedItem(it)?'<span class="tag">Gespeichert</span>':''}</span></span><div class="tx"><b>${esc(it.t)}</b><small>${esc([it.kcal?deN(it.kcal)+' kcal':'',CAT_DE[it.cat]||CATX[it.cat]||'',AREA_DE[it.area]||it.area||'',it.src==='wb'?'Wikibooks':''].filter(Boolean).slice(0,2).join(' · '))}</small></div></button>`};
 const savedItem=it=>it.src==='mdb'?savedMeal(it.m.idMeal):Object.values(D.recipes).find(r=>it.src==='wb'?r.wb===it.page:r.ext===it.k);
 function ideas(){const busy=CAT.busy||WB.busy;if(!CAT.list&&!WB.list){if(!busy&&!CAT.err)setTimeout(loadCatalog,0);return busy?'<section class="card soft"><h3>Rezeptideen für dich</h3><p class="note"><i class="spin"></i> Lade Rezepte mit Fotos …</p></section>':''}
@@ -797,12 +801,12 @@ function nutBox(r){const e=!r.kcal?estNut(r):null,n=r.kcal?r:e;
   if(!n)return `<div class="calc"><p class="empty" style="margin:0">Noch keine Nährwerte.</p>${ai}</div>`;
   return `<div class="nut"><div><b>${deN(n.kcal)}</b><small>kcal</small></div><div><b>${n.p?deN(n.p):'–'}</b><small>Eiweiß g</small></div><div><b>${n.c?deN(n.c):'–'}</b><small>KH g</small></div><div><b>${n.f?deN(n.f):'–'}</b><small>Fett g</small></div></div><div class="row wrapx" style="margin-top:-4px"><p class="note sp" style="margin:0">Pro Portion. ${how}</p>${ai}</div>`}
 function recipeSheet(){const r=getR(DR.id);if(!r)return'<p>Rezept nicht gefunden.</p>';const k=DR.por;const days=Array.from({length:7},(_,i)=>addD(today(),i));const scaled=(r.ing||[]).some(i=>i[1]!=null&&i[1]!=='');
-  return `<div class="hero">${pic(r)}<button class="btn sm soft photo" data-act="phOpen">${ic('img',18)} Foto ändern</button></div><div class="dbody">${DR.ph?photoPicker(r):''}<h2>${esc(r.t)}</h2>
+  return `<div class="hero">${pic(r,'100vw')}<button class="btn sm soft photo" data-act="phOpen">${ic('img',18)} Foto ändern</button></div><div class="dbody">${DR.ph?photoPicker(r):''}<h2>${esc(r.t)}</h2>
   <div class="row wrapx" style="margin-top:8px">${r.time?`<span class="tag">${esc(r.time)} Min.</span>`:''}${srcTag(r)?`<span class="tag">${srcTag(r)}</span>`:''}${(r.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}${recipeOnSale(r)?'<span class="tag acc">Zutaten im Angebot</span>':''}${likeScore(r)>=1&&!conflicts(r).length?'<span class="tag acc">Passt zu dir</span>':''}</div>
   ${photoCredit(r)}${conflictBox(r)}
   ${nutBox(r)}
   <div class="actions" style="margin-top:12px"><button class="btn" data-act="cook">${ic('play',18)} Kochen</button>${r.tmp?`<button class="btn acc" data-act="tmpSave">${ic('plus',18)} Speichern</button>`:`<button class="btn soft" data-act="fav">${ic('heart',18)} ${isFav(r.id)?'Favorit':'Merken'}</button>`}<button class="btn soft" data-act="rToList">${ic('cart',18)} Zur Liste</button>${r.own?`<button class="btn soft" data-act="rEdit">${ic('edit',18)} Bearbeiten</button>`:''}</div>
-  <div class="people">${ic('users',26)}<div class="sp"><b>Für wie viele Personen?</b>${scaled?'':'<br><small>Originalmengen – nicht umrechenbar</small>'}</div><span class="stepper"><button data-act="dpor" data-n="-1" aria-label="Weniger Personen">−</button><b>${k} ${k===1?'Person':'Personen'}</b><button data-act="dpor" data-n="1" aria-label="Mehr Personen">+</button></span></div>
+  <div class="people">${ic('users',26)}<div class="sp"><b>Kochen für</b>${scaled?'':'<br><small>Originalmengen – nicht umrechenbar</small>'}</div><span class="stepper"><button data-act="dpor" data-n="-1" aria-label="Weniger Personen">−</button><b>${k} ${k===1?'Person':'Personen'}</b><button data-act="dpor" data-n="1" aria-label="Mehr Personen">+</button></span></div>
   <h3 style="margin-top:18px">Zutaten</h3>
   <ul class="ing">${(r.ing||[]).map(i=>{const o=offerFor(i[0]);return `<li><span>${esc(i[0])}${o?` <span class="tag acc">${esc(o.store)} ${esc(o.price)}</span>`:''}</span><span>${esc(ingAmt(i,k))}</span></li>`}).join('')}</ul>
   <h3 style="margin-top:16px">Zubereitung</h3><ol class="steps">${(r.st||[]).map(s=>`<li>${esc(s)}</li>`).join('')}</ol>
@@ -1133,7 +1137,7 @@ const AVOID_CHIPS=['Laktose','Gluten','Nüsse','Erdnüsse','Eier','Soja','Sesam'
 const ACTS_OB=[[1.2,'Kaum aktiv','Bürojob, wenig Bewegung'],[1.375,'Leicht aktiv','Viel zu Fuß, 1–2× Sport pro Woche'],[1.55,'Aktiv','Auf den Beinen oder 3–5× Sport'],[1.725,'Sehr aktiv','Körperliche Arbeit oder fast täglich Sport'],[1.9,'Extrem aktiv','Leistungssport oder harte Arbeit + Training']];
 const DIETS_OB=[['alles','Alles','Fleisch, Fisch, Gemüse'],['flexitarisch','Flexitarisch','Wenig Fleisch'],['pescetarisch','Pescetarisch','Fisch, aber kein Fleisch'],['vegetarisch','Vegetarisch','Kein Fleisch, kein Fisch'],['vegan','Vegan','Nichts vom Tier']];
 let OB=null;
-const obSteps=()=>OB.mode==='prefs'?['likes','dislikes','avoid']:['hi','aim','body',...(['ab','zu','muskel'].includes(OB.d.aim)?['target']:[]),'act','diet','likes','dislikes','avoid','life',...(hasAI()?[]:['ki']),'calc','res'];
+const obSteps=()=>OB.mode==='prefs'?['likes','dislikes','avoid']:['hi','name','aim','body',...(['ab','zu','muskel'].includes(OB.d.aim)?['target']:[]),'act','diet','likes','dislikes','avoid','life',...(hasAI()?[]:['ki']),'calc','res'];
 function startOnb(mode='full',step){const p=prof();OB={mode,i:0,d:clone({...p,likes:p.likes||[],dislikes:p.dislikes||[],avoid:p.avoid||[]}),err:'',busy:false,res:null};
   if(!D.profile.me){OB.d.age='';OB.d.h='';OB.d.w='';OB.d.gw='';OB.d.aim=''}
   if(step){const k=obSteps().indexOf(step);if(k>=0)OB.i=k}
@@ -1142,28 +1146,37 @@ function closeOnb(){$('#onb').hidden=true;$('#onb').innerHTML='';OB=null;documen
 const bmiOf=(w,h)=>h?w/((h/100)**2):0;
 const choice=(key,v,label,sub,icon)=>`<button class="obopt" data-act="obSet" data-k="${key}" data-v="${esc(v)}" aria-pressed="${String(OB.d[key])===String(v)}">${icon?`<span class="obi">${ic(icon,24)}</span>`:''}<span><b>${label}</b>${sub?`<small>${sub}</small>`:''}</span><span class="obck">${ic('check',18)}</span></button>`;
 const multi=(key,list)=>`<div class="chips wrapc obchips">${list.map(c=>`<button class="chip" data-act="obTog" data-k="${key}" data-v="${esc(c)}" aria-pressed="${OB.d[key].includes(c)}">${esc(c)}</button>`).join('')}</div>`;
-const numIn=(key,label,unit,step=1,ph='')=>`<label class="obnum"><span>${label}</span><span class="obnumf"><input id="ob-${key}" data-ob="${key}" type="number" inputmode="${step<1?'decimal':'numeric'}" step="${step}" value="${esc(OB.d[key])}" placeholder="${ph}"><i>${unit}</i></span></label>`;
+const OB_RNG={age:[14,100,1],h:[120,230,1],w:[30,250,.5],gw:[30,250,.5]};
+const rngP=(k,v)=>{const[a,b]=OB_RNG[k];return Math.max(0,Math.min(100,(num(v)-a)/(b-a)*100))};
+const numIn=(key,label,unit,step=1,ph='')=>{const[a,b,st]=OB_RNG[key]||[0,999,1];const v=OB.d[key];const rv=v===''||v==null?ph:v;
+  return `<div class="obdial"><label class="obdl" for="ob-${key}">${label}</label><div class="obdrow"><button type="button" class="obstep" data-act="obNum" data-k="${key}" data-d="-1" aria-label="${label} verringern">−</button><span class="obdv"><input id="ob-${key}" data-ob="${key}" type="number" inputmode="${step<1?'decimal':'numeric'}" step="${step}" min="${a}" max="${b}" value="${esc(v)}" placeholder="${ph}"><i>${unit}</i></span><button type="button" class="obstep" data-act="obNum" data-k="${key}" data-d="1" aria-label="${label} erhöhen">+</button></div><input class="obrange" type="range" data-ob="${key}" min="${a}" max="${b}" step="${st}" value="${esc(rv)}" style="--p:${rngP(key,rv)}%" aria-label="${label}"></div>`};
+const OB_PH=['04axct1763793018','o2cd4r1764113576','jvjnoh1780086318','jc6oub1763196663','02s6gc1763799560','wxywrq1468235067','8rfd4q1764112993','zub3s91764110535','pa03n41777540582','dxs5t71782678369','3m8yae1763257951','44bzep1761848278','tbj1bs1764118062','flrajf1762341295','xvsurr1511719182'];
+const obMosaic=()=>`<div class="obmos" aria-hidden="true">${[0,1,2].map(c=>`<div class="obcol">${[0,1,2,3,4,0,1,2,3,4].map(i=>`<span><img src="https://www.themealdb.com/images/media/meals/${OB_PH[(c*5+i)%OB_PH.length]}.jpg/large" alt="" ${FI} referrerpolicy="no-referrer" onerror="this.style.display='none'"></span>`).join('')}</div>`).join('')}</div>`;
+const obCount=()=>{const st=obSteps().filter(x=>!['hi','calc','res'].includes(x));const k=obSteps()[OB.i];const i=st.indexOf(k);return i<0?'':`<p class="obeye">Schritt ${i+1} von ${st.length}</p>`};
+const obHello=n=>n.trim()?`Schön, dich kennenzulernen, <b>${esc(n.trim().split(/\s+/)[0])}</b>.`:'Du kannst das Feld auch leer lassen.';
 function obStep(k){const d=OB.d;
-  if(k==='hi')return `<div class="obhero"><img src="icons/icon-192.png" width="96" height="96" alt=""><h1>Hallo, ich bin Matteo.</h1><p>Dein persönlicher Essensplaner. Beantworte ein paar kurze Fragen – dann rechne ich aus, was du jeden Tag brauchst, und schlage dir passende Rezepte vor.</p></div>
-    <label class="obname"><span>Wie dürfen wir dich nennen? <small>(freiwillig)</small></span><input id="ob-name" data-ob="name" value="${esc(d.name)}" placeholder="Dein Vorname" autocomplete="given-name"></label>`;
-  if(k==='aim')return `<h2>Was möchtest du erreichen?</h2><p class="obsub">Wähle dein wichtigstes Ziel. Du kannst es später jederzeit ändern.</p><div class="oblist">${AIMS.map(a=>choice('aim',a[0],a[1],a[2],a[3])).join('')}</div>`;
-  if(k==='body')return `<h2>Ein bisschen über dich</h2><p class="obsub">Daraus berechnen wir deinen Energiebedarf.</p>
-    <div class="seg obseg" role="tablist">${[['w','Weiblich'],['m','Männlich'],['d','Divers']].map(([v,l])=>`<button data-act="obSet" data-k="sex" data-v="${v}" aria-selected="${d.sex===v}">${l}</button>`).join('')}</div>
+  if(k==='hi')return `${obMosaic()}<div class="obwel"><div class="obmark"><img src="icons/icon-192.png" width="44" height="44" alt=""><span>Matteo</span></div><h1>Essen, das zu dir passt.</h1><p>Dein persönlicher Essensplaner – Rezepte, Wochenplan und Einkaufsliste, abgestimmt auf dein Ziel.</p>
+    <ul class="obfeat"><li>${ic('chart',20)}<span>Dein Ziel</span></li><li>${ic('book',20)}<span>800+ Rezepte</span></li><li>${ic('spark',20)}<span>KI-Coach</span></li></ul></div>`;
+  if(k==='name')return `${obCount()}<h2>Wie dürfen wir dich nennen?</h2><p class="obsub">Damit Matteo dich persönlich begrüßen kann.</p>
+    <div class="obnamebox"><input id="ob-name" data-ob="name" value="${esc(d.name||'')}" placeholder="Vorname" autocomplete="given-name" autocapitalize="words" enterkeyhint="next" maxlength="30" aria-label="Vorname"></div><p class="obhello" id="obHello">${obHello(d.name||'')}</p>`;
+  if(k==='aim')return `${obCount()}<h2>Was möchtest du erreichen?</h2><p class="obsub">Wähle dein wichtigstes Ziel. Du kannst es später jederzeit ändern.</p><div class="oblist">${AIMS.map(a=>choice('aim',a[0],a[1],a[2],a[3])).join('')}</div>`;
+  if(k==='body')return `${obCount()}<h2>Ein bisschen über dich</h2><p class="obsub">Daraus berechnen wir deinen Energiebedarf.</p>
+    <div class="obsex" role="radiogroup" aria-label="Geschlecht">${[['w','Weiblich','♀'],['m','Männlich','♂'],['d','Divers','⚥']].map(([v,l,g])=>`<button role="radio" data-act="obSet" data-k="sex" data-v="${v}" aria-checked="${d.sex===v}"><span>${g}</span>${l}</button>`).join('')}</div>
     <div class="obgrid">${numIn('age','Alter','Jahre',1,'30')}${numIn('h','Größe','cm',1,'170')}${numIn('w','Aktuelles Gewicht','kg',.1,'70')}</div>`;
   if(k==='target'){const ab=d.aim==='ab';const h=num(d.h);const lo=r0(18.5*(h/100)**2*10)/10;
-    return `<h2>${ab?'Wo willst du hin?':'Wie viel möchtest du zulegen?'}</h2><p class="obsub">Aktuell: ${deN(num(d.w),1)} kg${h?` · BMI ${deN(bmiOf(num(d.w),h),1)}`:''}${ab&&h?` · gesunder Bereich ab ${deN(lo,1)} kg`:''}</p>
+    return `${obCount()}<h2>${ab?'Wo willst du hin?':'Wie viel möchtest du zulegen?'}</h2><p class="obsub">Aktuell: ${deN(num(d.w),1)} kg${h?` · BMI ${deN(bmiOf(num(d.w),h),1)}`:''}${ab&&h?` · gesunder Bereich ab ${deN(lo,1)} kg`:''}</p>
     <div class="obgrid">${numIn('gw','Zielgewicht','kg',.1,ab?String(r0(num(d.w)*.92)):String(r0(num(d.w)*1.06)))}</div>
     <h3 class="obh3">Wie schnell?</h3><div class="oblist">${ab?[[-250,'Gemütlich','≈ 0,25 kg pro Woche – kaum Verzicht'],[-500,'Normal','≈ 0,5 kg pro Woche – empfohlen'],[-750,'Zügig','≈ 0,75 kg pro Woche – braucht Disziplin']].map(x=>choice('goal',x[0],x[1],x[2])).join(''):[[250,'Langsam & sauber','≈ 0,25 kg pro Woche – wenig Fett'],[400,'Normal','≈ 0,4 kg pro Woche'],[600,'Schnell','≈ 0,6 kg pro Woche']].map(x=>choice('goal',x[0],x[1],x[2])).join('')}</div>`}
-  if(k==='act')return `<h2>Wie aktiv bist du?</h2><p class="obsub">Denk an eine normale Woche – Job, Alltag und Sport zusammen.</p><div class="oblist">${ACTS_OB.map(a=>choice('act',a[0],a[1],a[2])).join('')}</div>`;
-  if(k==='diet')return `<h2>Wie isst du?</h2><div class="oblist">${DIETS_OB.map(a=>choice('diet',a[0],a[1],a[2])).join('')}</div>
+  if(k==='act')return `${obCount()}<h2>Wie aktiv bist du?</h2><p class="obsub">Denk an eine normale Woche – Job, Alltag und Sport zusammen.</p><div class="oblist">${ACTS_OB.map(a=>choice('act',a[0],a[1],a[2])).join('')}</div>`;
+  if(k==='diet')return `${obCount()}<h2>Wie isst du?</h2><div class="oblist">${DIETS_OB.map(a=>choice('diet',a[0],a[1],a[2])).join('')}</div>
     <h3 class="obh3">Besondere Vorliebe?</h3><div class="seg obseg">${[['auto','Passend zum Ziel'],['low','Low Carb'],['pro','Extra Eiweiß'],['bal','Klassisch']].map(([v,l])=>`<button data-act="obSet" data-k="split" data-v="${v}" aria-selected="${d.split===v}">${l}</button>`).join('')}</div>`;
-  if(k==='likes')return `<h2>Was isst du gerne?</h2><p class="obsub">Tippe alles an, was dir schmeckt – so findest du passende Rezepte.</p>${multi('likes',LIKE_CHIPS)}<label class="obname">Sonst noch Lieblingsessen?<input id="ob-likeTxt" data-ob="likeTxt" value="${esc(d.likeTxt||'')}" placeholder="z. B. Gnocchi, Halloumi, Ramen"></label>`;
-  if(k==='dislikes')return `<h2>Was magst du nicht so?</h2><p class="obsub">Rezepte damit zeigen wir dir seltener und weisen dich darauf hin.</p>${multi('dislikes',DISLIKE_CHIPS)}<label class="obname">Noch etwas?<input id="ob-ex" data-ob="ex" value="${esc(d.ex||'')}" placeholder="z. B. Rucola, Kapern"></label>`;
-  if(k==='avoid')return `<h2>Worauf möchtest du verzichten?</h2><p class="obsub">Unverträglichkeiten, Allergien oder Dinge, die du bewusst weglässt. Diese Zutaten kommen nicht in deinen Plan.</p>${multi('avoid',AVOID_CHIPS)}<p class="note">Bei echten Allergien bitte trotzdem jede Zutat selbst prüfen – die Erkennung ist nicht perfekt.</p>`;
-  if(k==='life')return `<h2>Dein Alltag</h2><h3 class="obh3">Wie viel Zeit hast du zum Kochen?</h3><div class="seg obseg">${[['15','Schnell'],['30','Normal'],['60','Gern länger']].map(([v,l])=>`<button data-act="obSet" data-k="cook" data-v="${v}" aria-selected="${d.cook===v}">${l}</button>`).join('')}</div>
+  if(k==='likes')return `${obCount()}<h2>Was isst du gerne?</h2><p class="obsub">Tippe alles an, was dir schmeckt – so findest du passende Rezepte.</p>${multi('likes',LIKE_CHIPS)}<label class="obname">Sonst noch Lieblingsessen?<input id="ob-likeTxt" data-ob="likeTxt" value="${esc(d.likeTxt||'')}" placeholder="z. B. Gnocchi, Halloumi, Ramen"></label>`;
+  if(k==='dislikes')return `${obCount()}<h2>Was magst du nicht so?</h2><p class="obsub">Rezepte damit zeigen wir dir seltener und weisen dich darauf hin.</p>${multi('dislikes',DISLIKE_CHIPS)}<label class="obname">Noch etwas?<input id="ob-ex" data-ob="ex" value="${esc(d.ex||'')}" placeholder="z. B. Rucola, Kapern"></label>`;
+  if(k==='avoid')return `${obCount()}<h2>Worauf möchtest du verzichten?</h2><p class="obsub">Unverträglichkeiten, Allergien oder Dinge, die du bewusst weglässt. Diese Zutaten kommen nicht in deinen Plan.</p>${multi('avoid',AVOID_CHIPS)}<p class="note">Bei echten Allergien bitte trotzdem jede Zutat selbst prüfen – die Erkennung ist nicht perfekt.</p>`;
+  if(k==='life')return `${obCount()}<h2>Dein Alltag</h2><h3 class="obh3">Wie viel Zeit hast du zum Kochen?</h3><div class="seg obseg">${[['15','Schnell'],['30','Normal'],['60','Gern länger']].map(([v,l])=>`<button data-act="obSet" data-k="cook" data-v="${v}" aria-selected="${d.cook===v}">${l}</button>`).join('')}</div>
     <h3 class="obh3">Budget</h3><div class="seg obseg">${[['gunstig','Günstig'],['normal','Normal'],['egal','Egal']].map(([v,l])=>`<button data-act="obSet" data-k="budget" data-v="${v}" aria-selected="${d.budget===v}">${l}</button>`).join('')}</div>
     <h3 class="obh3">Für wie viele Personen kochst du meistens?</h3><div class="people" style="margin-top:6px">${ic('users',26)}<div class="sp"><b>Haushalt</b></div><span class="stepper"><button data-act="obPeople" data-n="-1" aria-label="Weniger">−</button><b>${d.people} ${d.people===1?'Person':'Personen'}</b><button data-act="obPeople" data-n="1" aria-label="Mehr">+</button></span></div>`;
-  if(k==='ki')return `<h2>KI verbinden?</h2><p class="obsub">Mit der KI berechnet Matteo deinen Plan persönlicher, gibt dir Tipps und macht aus Instagram- und TikTok-Videos Rezepte. Das ist kostenlos – du brauchst nur einen Schlüssel von Google.</p>
+  if(k==='ki')return `${obCount()}<h2>KI verbinden?</h2><p class="obsub">Mit der KI berechnet Matteo deinen Plan persönlicher, gibt dir Tipps und macht aus Instagram- und TikTok-Videos Rezepte. Das ist kostenlos – du brauchst nur einen Schlüssel von Google.</p>
     <ol class="how"><li>Öffne <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> und melde dich mit deinem Google-Konto an.</li><li>Tippe auf <b>„API-Schlüssel erstellen“</b> und kopiere ihn.</li><li>Füge ihn hier ein.</li></ol>
     <form data-form="obKey" style="display:grid;gap:10px;margin-top:10px"><input id="obKeyIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza…" aria-label="Gemini-API-Schlüssel"><button class="btn acc" ${OB.busy?'disabled':''}>${OB.busy?'<i class="spin"></i> Prüfe …':'Verbinden'}</button></form>
     <p class="note">Ohne KI rechnet Matteo mit einer bewährten Formel – das klappt auch gut. Du kannst die KI später unter Einstellungen verbinden.</p>`;
@@ -1187,9 +1200,10 @@ function obResult(){const r=OB.res,d=OB.d;if(!r)return'';const tot=r.p*4+r.c*4+r
 function renderOnb(){if(!OB)return;const st=obSteps();OB.i=Math.max(0,Math.min(OB.i,st.length-1));const k=st[OB.i];
   const prog=OB.mode==='prefs'?(OB.i+1)/st.length:OB.i/(st.length-1);
   const last=k==='res'||(OB.mode==='prefs'&&OB.i===st.length-1);
-  const nextLbl=k==='hi'?'Los geht’s':k==='ki'?'Ohne KI weiter':last?(OB.mode==='prefs'?'Speichern':'Plan übernehmen'):'Weiter';
+  const nextLbl=k==='hi'?'Los geht’s':k==='name'&&!(OB.d.name||'').trim()?'Ohne Namen weiter':k==='ki'?'Ohne KI weiter':last?(OB.mode==='prefs'?'Speichern':'Plan übernehmen'):'Weiter';
   const a=document.activeElement,aid=a&&a.id&&$('#onb').contains(a)?a.id:null;
-  $('#onb').innerHTML=`<div class="obtop">${OB.i>0&&k!=='calc'?`<button class="icon" data-act="obBack" aria-label="Zurück">${ic('chevL')}</button>`:'<span class="icon"></span>'}<div class="obprog"><i style="width:${r0(prog*100)}%"></i></div>${k==='res'||k==='calc'?'<span class="icon"></span>':`<button class="obskip" data-act="obSkip">${OB.mode==='prefs'?'Abbrechen':'Überspringen'}</button>`}</div>
+  $('#onb').dataset.k=k;
+  $('#onb').innerHTML=k==='hi'?`<div class="obbody obhi">${obStep(k)}</div><div class="obfoot"><button class="btn acc obnext" data-act="obNext">Los geht’s</button><button class="obskip2" data-act="obSkip">Erst mal umsehen</button></div>`:`<div class="obtop">${OB.i>0&&k!=='calc'?`<button class="icon" data-act="obBack" aria-label="Zurück">${ic('chevL')}</button>`:'<span class="icon"></span>'}<div class="obprog"><i style="width:${r0(prog*100)}%"></i></div>${k==='res'||k==='calc'?'<span class="icon"></span>':`<button class="obskip" data-act="obSkip">${OB.mode==='prefs'?'Abbrechen':'Überspringen'}</button>`}</div>
   <div class="obbody${OB.lastK!==k?' anim':''}" data-k="${k}">${obStep(k)}${OB.err&&k!=='calc'?`<p class="obwarn">${esc(OB.err)}</p>`:''}</div>
   ${k==='calc'?'':`<div class="obfoot">${k==='res'?`<button class="btn soft" data-act="obAdjust">Werte anpassen</button>`:''}<button class="btn ${k==='ki'?'soft':'acc'} obnext" data-act="obNext">${nextLbl}</button></div>`}`;
   OB.lastK=k;if(aid){const e=document.getElementById(aid);e&&e.focus({preventScroll:true})}}
@@ -1252,6 +1266,8 @@ Object.assign(ACT,{
     renderOnb();if(['aim','act','diet'].includes(k))setTimeout(()=>ACT.obNext(),180)},
   obTog:a=>{const k=a.dataset.k,v=a.dataset.v,L=OB.d[k];const i=L.indexOf(v);if(i>=0)L.splice(i,1);else L.push(v);
     if(k==='avoid'&&v==='Fleisch'&&i<0&&OB.d.diet==='alles')OB.d.diet='pescetarisch';a.setAttribute('aria-pressed',String(i<0))},
+  obNum:a=>{const k=a.dataset.k,[lo,hi,st]=OB_RNG[k];const inp=$('#ob-'+k);let v=num(OB.d[k]);if(!v)v=num(inp?.placeholder)||lo;else v+=num(a.dataset.d)*st;v=Math.max(lo,Math.min(hi,Math.round(v/st)*st));v=String(+v.toFixed(1));OB.d[k]=v;
+    $$('#onb [data-ob="'+k+'"]').forEach(x=>{x.value=v;if(x.type==='range')x.style.setProperty('--p',rngP(k,v)+'%')});if(OB.err){OB.err='';const w=$('#onb .obwarn');w&&w.replaceWith()}navigator.vibrate?.(5)},
   obPeople:a=>{OB.d.people=Math.max(1,Math.min(12,(OB.d.people||1)+num(a.dataset.n)));renderOnb()},
   obBack:()=>{OB.err='';OB.i--;if(obSteps()[OB.i]==='calc')OB.i--;renderOnb();$('#onb').scrollTop=0},
   obSkip:()=>{if(OB.mode!=='prefs'&&!D.meta.onb)put('meta','onb',{skipped:Date.now()});closeOnb();render()},
@@ -1271,7 +1287,9 @@ document.addEventListener('click',e=>{const a=e.target.closest('[data-act]');if(
 document.addEventListener('submit',e=>{const f=e.target.dataset.form;if(f&&FORMS[f]){e.preventDefault();FORMS[f](e.target)}});
 let pfT;
 document.addEventListener('input',e=>{const t=e.target;
-  if(t.dataset.ob&&OB){OB.d[t.dataset.ob]=t.value;if(OB.err){OB.err='';const w=$('#onb .obwarn');w&&w.remove()}return}
+  if(t.dataset.ob&&OB){const k=t.dataset.ob;OB.d[k]=t.value;if(OB_RNG[k])$$('#onb [data-ob="'+k+'"]').forEach(x=>{if(x!==t&&t.value!=='')x.value=t.value;if(x.type==='range')x.style.setProperty('--p',rngP(k,x.value)+'%')});
+    if(k==='name'){const h=$('#obHello');if(h)h.innerHTML=obHello(t.value);const b=$('#onb .obnext');if(b)b.textContent=t.value.trim()?'Weiter':'Ohne Namen weiter'}
+    if(OB.err){OB.err='';const w=$('#onb .obwarn');w&&w.replaceWith()}return}
   if(t.dataset.pf){const p=prof(),k=t.dataset.pf;p[k]=['ex','sex','diet','split','land','aim','name','cook','budget'].includes(k)?t.value:num(t.value,DEFP[k]);if(k==='people')p.people=Math.max(1,Math.min(12,r0(p.people)||1));if(k==='land')p.stores=p.stores.filter(s=>(STORES[p.land]||[]).includes(s));
     if(['sex','age','h','w','gw','act','goal','split','aim'].includes(k)&&p.tgt){delete p.tgt;toast('Werte geändert – jetzt mit Formel berechnet')}
     clearTimeout(pfT);pfT=setTimeout(()=>{put('profile','me',p);const b=$('#tbox');if(b)b.innerHTML=tbox()},400);return}
@@ -1299,7 +1317,7 @@ document.addEventListener('change',async e=>{const t=e.target,file=t.files?.[0];
   else if(t.id==='bcPhoto'&&file){try{await loadScanLib();stopScan();const L=window.__Html5QrcodeLibrary__;let tmp=document.getElementById('bcTmp');if(!tmp){tmp=document.createElement('div');tmp.id='bcTmp';tmp.hidden=true;document.body.appendChild(tmp)}const s=new L.Html5Qrcode('bcTmp',{formatsToSupport:BC_FORMATS(),verbose:false});const code=await s.scanFile(file,false);s.clear();gotCode(code)}catch(x){A.scanMsg='Kein Barcode erkannt – versuch ein schärferes Foto.';sheetRender()}}
   else if(t.id==="flyer"&&file)readFlyer(file);
   else if(t.id==='impFile'&&file)importBackup(file)});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('#cook').hidden)ACT.cookClose();else if(!$('#sheet').hidden)closeSheet()}
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&OB&&e.target.matches?.('#onb input[data-ob]')&&!e.isComposing){e.preventDefault();e.target.blur();ACT.obNext();return}if(e.key==='Escape'){if(!$('#cook').hidden)ACT.cookClose();else if(!$('#sheet').hidden)closeSheet()}
   if(e.key==='Enter'&&!e.shiftKey&&e.target.id==='coachIn'){e.preventDefault();FORMS.coach()}});
 async function readFlyer(file){if(!needAI())return;const p=prof();OFS={busy:'photo',err:'',sources:[],note:''};render();
   try{const img=await shrink(file,1600);const{v}=await gemJSON({parts:[{inline_data:{mime_type:'image/jpeg',data:await toB64(img)}},txt(`Das Foto zeigt einen Supermarkt-Prospekt oder ein Angebotsschild${p.stores.length?' (vermutlich von '+p.stores.join(' oder ')+')':''}. Lies alle Lebensmittel-Angebote aus. Antworte NUR mit JSON: {"offers":[{"store":"Marktname oder leer","item":"Artikel mit Packungsgröße","price":"1,99 €","old":"2,79 € oder null","until":"YYYY-MM-DD oder null"}]}`)]});
