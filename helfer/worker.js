@@ -1,9 +1,13 @@
 /* Matteo-Helfer: holt Beschreibung, Titelbild und Video eines TikTok- oder Instagram-Beitrags
    und lädt das Video direkt zu Google Gemini hoch, damit die KI es ansehen kann.
    Läuft als Cloudflare Worker (Gratis-Tarif). Speichert nichts.
-   Der Gemini-Schlüssel kommt von der App im Header x-goog-api-key und wird nur für den Upload benutzt. */
 
-const VERSION = '1';
+   Optional (zum Teilen der App): In Cloudflare unter Einstellungen → Variablen und Geheimnisse zwei Geheimnisse anlegen:
+     GEMINI_KEY   = dein Gemini-Schlüssel – dann brauchen eingeladene Personen keinen eigenen
+     ZUGANGSCODE  = ein Wort deiner Wahl – nur wer es kennt (über deinen Einladungslink), darf den Helfer nutzen
+   Ohne GEMINI_KEY schickt die App ihren eigenen Schlüssel im Header x-goog-api-key mit. */
+
+const VERSION = '2';
 const GB = 'https://generativelanguage.googleapis.com';
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
@@ -11,26 +15,51 @@ const ORIGINS = [/^https:\/\/tctlp111-cyber\.github\.io$/, /^http:\/\/localhost(
 const MAX_VIDEO = 80 * 1024 * 1024;
 
 export default {
-  async fetch(req) {
+  async fetch(req, env) {
+    env = env || {};
     const origin = req.headers.get('Origin') || '';
     const cors = {
       'Access-Control-Allow-Origin': ORIGINS.some(r => r.test(origin)) ? origin : 'https://tctlp111-cyber.github.io',
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, x-goog-api-key',
+      'Access-Control-Allow-Headers': 'Content-Type, x-goog-api-key, x-matteo-code, X-Goog-Upload-Protocol, X-Goog-Upload-Command, X-Goog-Upload-Header-Content-Length, X-Goog-Upload-Header-Content-Type',
+      'Access-Control-Expose-Headers': 'x-goog-upload-url, x-goog-upload-status',
       'Access-Control-Max-Age': '86400',
       'Vary': 'Origin'
     };
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     const out = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
     const u = new URL(req.url);
-    if (u.pathname === '/' || u.pathname === '/ping') return out({ ok: true, name: 'matteo-helfer', version: VERSION });
-    if (u.pathname !== '/media') return out({ ok: false, error: 'Unbekannte Adresse' }, 404);
+    const shared = !!env.GEMINI_KEY, needCode = !!env.ZUGANGSCODE;
+    const codeOk = !needCode || (req.headers.get('x-matteo-code') || u.searchParams.get('code') || '') === String(env.ZUGANGSCODE);
+    if (u.pathname === '/' || u.pathname === '/ping') return out({ ok: true, name: 'matteo-helfer', version: VERSION, ai: shared, code: needCode });
     if (origin && !ORIGINS.some(r => r.test(origin))) return out({ ok: false, error: 'Nicht erlaubt' }, 403);
+    if (u.pathname === '/check') return out({ ok: codeOk, ai: shared && codeOk, error: codeOk ? '' : 'Zugangscode stimmt nicht' }, codeOk ? 200 : 401);
+
+    /* shared AI: pass Gemini requests through with the owner's key (only a few safe paths) */
+    if (u.pathname.startsWith('/gemini/')) {
+      if (!shared) return out({ error: { message: 'Für diesen Helfer ist keine gemeinsame KI eingerichtet.' } }, 403);
+      if (!codeOk) return out({ error: { message: 'Zugangscode fehlt oder stimmt nicht – bitte den Einladungslink noch einmal öffnen.' } }, 401);
+      const path = u.pathname.slice('/gemini'.length);
+      const okPath = /^\/v1beta\/models$/.test(path) || /^\/v1beta\/models\/[\w.\-]+:generateContent$/.test(path) || /^\/upload\/v1beta\/files$/.test(path) || /^\/v1beta\/files\/[\w\-]+$/.test(path);
+      if (!okPath) return out({ error: { message: 'Nicht erlaubt' } }, 403);
+      const h = new Headers();
+      for (const k of ['content-type', 'x-goog-upload-protocol', 'x-goog-upload-command', 'x-goog-upload-header-content-length', 'x-goog-upload-header-content-type']) { const v = req.headers.get(k); if (v) h.set(k, v); }
+      h.set('x-goog-api-key', env.GEMINI_KEY);
+      const q = new URLSearchParams(u.search); q.delete('code'); q.delete('key');
+      const r = await fetch(GB + path + (q.toString() ? '?' + q : ''), { method: req.method, headers: h, body: req.method === 'GET' || req.method === 'HEAD' ? undefined : req.body });
+      const rh = new Headers(cors);
+      for (const k of ['content-type', 'x-goog-upload-url', 'x-goog-upload-status']) { const v = r.headers.get(k); if (v) rh.set(k, v); }
+      rh.set('Cache-Control', 'no-store');
+      return new Response(r.body, { status: r.status, headers: rh });
+    }
+
+    if (u.pathname !== '/media') return out({ ok: false, error: 'Unbekannte Adresse' }, 404);
 
     let body = {};
     try { body = req.method === 'POST' ? await req.json() : { url: u.searchParams.get('url') }; } catch (e) { }
     const link = String(body.url || '').trim();
-    const key = req.headers.get('x-goog-api-key') || '';
+    const key = req.headers.get('x-goog-api-key') || (shared && codeOk ? env.GEMINI_KEY : '');
+    if (needCode && !codeOk && !req.headers.get('x-goog-api-key')) return out({ ok: false, error: 'Zugangscode fehlt oder stimmt nicht – bitte den Einladungslink noch einmal öffnen.' }, 401);
     const log = [];
     if (!/^https:\/\//i.test(link)) return out({ ok: false, error: 'Kein gültiger Link' }, 400);
     let host = '';

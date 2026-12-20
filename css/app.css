@@ -643,3 +643,6 @@ img.fi.ld{opacity:1}
 .hlphint{margin-top:14px;padding:16px;border-radius:20px;display:grid;gap:6px;justify-items:start;background:linear-gradient(180deg,light-dark(rgba(255,244,232,.9),rgba(90,62,44,.45)),light-dark(rgba(246,224,204,.75),rgba(70,48,34,.4)));border:1px solid color-mix(in srgb,var(--acc) 35%,transparent)}
 .hlphint p{margin:0 0 6px;color:var(--mut);font-size:14.5px;line-height:1.45}
 .hlp h4 .ic{color:var(--fc);vertical-align:-3px}
+.invite{display:grid;gap:10px;margin-top:10px}
+.invite input{font-size:13px;color:var(--mut)}
+#shareBox h4 .ic{color:var(--fc);vertical-align:-3px}

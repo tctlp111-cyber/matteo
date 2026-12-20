@@ -69,3 +69,22 @@ Worker „matteo-helfer“ mit der Hello-World-Vorlage anlegen, Code per „Code
 Adresse (`…workers.dev`) in Matteo eintragen.
 
 Instagram zeigt viele Beiträge nur angemeldet – dann nutzt Matteo die Beschreibung oder fällt auf den bisherigen Weg zurück.
+
+### Matteo mit anderen teilen (ohne Einrichtung für die Eingeladenen)
+
+Wer den Helfer eingerichtet hat, kann andere einladen. Dazu im Cloudflare-Worker unter
+*Einstellungen → Variablen und Geheimnisse* zwei **Geheimnisse** anlegen:
+
+| Name | Wert |
+|---|---|
+| `GEMINI_KEY` | der eigene Gemini-Schlüssel (am besten aus einem Google-Projekt **ohne** Zahlungsart) |
+| `ZUGANGSCODE` | ein frei gewähltes Wort |
+
+Dann in Matteo unter *Einstellungen → Matteo mit anderen teilen* den Zugangscode eintragen und den
+**Einladungslink** teilen (`…/matteo/?h=<helfer>&c=<code>`). Wer ihn öffnet, nutzt KI und Video-Import
+sofort über den Helfer – ohne eigenes Konto oder eigenen Schlüssel. Alle teilen sich dabei das
+Gratis-Kontingent des Schlüssels. Der Helfer leitet nur die nötigen Gemini-Aufrufe weiter
+(Modelle, generateContent, Datei-Upload) und nur mit gültigem Zugangscode. Wer ausgeladen werden soll:
+`ZUGANGSCODE` ändern – alte Links gelten dann nicht mehr.
+
+Der Code im Link ist kein starkes Passwort: Wer den Link hat, kann ihn weitergeben.

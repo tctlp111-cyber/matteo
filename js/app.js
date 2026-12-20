@@ -64,20 +64,23 @@ function videoFrame(file){return new Promise(res=>{const v=document.createElemen
 
 /* ---------- Gemini (Google) – free API key of the user, called directly from the phone ---------- */
 const GB='https://generativelanguage.googleapis.com';
-const hasAI=()=>!!S.key;
+const aiShared=()=>!S.key&&!!(S.helper&&S.hlpAI);
+const hasAI=()=>!!S.key||aiShared();
+const AIB=()=>S.key?GB:S.helper+'/gemini';
+const AIH=(h={})=>S.key?{...h,'x-goog-api-key':S.key}:{...h,'x-matteo-code':S.hlpCode||''};
 function needAI(){if(hasAI())return true;openSheet(keySheet);return false}
-async function pickModel(key){const r=await fetch(`${GB}/v1beta/models?pageSize=200`,{headers:{'x-goog-api-key':key}});const j=await r.json().catch(()=>({}));if(!r.ok)throw{message:j.error?.message||'Schlüssel ungültig ('+r.status+')'};
+async function pickModel(key){const r=await fetch(key?`${GB}/v1beta/models?pageSize=200`:`${S.helper}/gemini/v1beta/models?pageSize=200`,{headers:key?{'x-goog-api-key':key}:{'x-matteo-code':S.hlpCode||''}});const j=await r.json().catch(()=>({}));if(!r.ok)throw{message:j.error?.message||'Schlüssel ungültig ('+r.status+')'};
   const ms=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace('models/',''));
   const good=ms.filter(n=>/flash/.test(n)&&!/lite|image|tts|live|audio|embed|thinking|exp|8b|robotics|computer/.test(n));
   const ver=n=>{const m=n.match(/gemini-(\d+(?:\.\d+)?)/);return m?parseFloat(m[1]):0};
   const pick=(good.filter(n=>!/preview/.test(n)).sort((a,b)=>ver(b)-ver(a))[0])||good.sort((a,b)=>ver(b)-ver(a))[0]||(ms.includes('gemini-flash-latest')?'gemini-flash-latest':ms[0]);
   if(!pick)throw{message:'Kein passendes Gemini-Modell gefunden'};return pick}
 async function gem({parts,history,tools,json,temp=.4}){
-  if(!S.key)throw{message:'Kein Gemini-Schlüssel eingerichtet'};
+  if(!hasAI())throw{message:'Kein Gemini-Schlüssel eingerichtet'};
   const body={contents:[...(history||[]),{role:'user',parts}],generationConfig:{temperature:temp}};
   if(tools)body.tools=tools;else if(json)body.generationConfig.responseMimeType='application/json';
-  let r,j;for(let a=0;a<2;a++){r=await fetch(`${GB}/v1beta/models/${encodeURIComponent(S.model||'gemini-flash-latest')}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':S.key},body:JSON.stringify(body)});j=await r.json().catch(()=>({}));if(r.status!==503&&r.status!==500)break;await sleep(1500)}
-  if(!r.ok){const m=j.error?.message||'HTTP '+r.status;throw{status:r.status,message:r.status===429?'Gratis-Kontingent gerade aufgebraucht – bitte in einer Minute noch einmal.':m}}
+  let r,j;for(let a=0;a<2;a++){r=await fetch(`${AIB()}/v1beta/models/${encodeURIComponent(S.model||'gemini-flash-latest')}:generateContent`,{method:'POST',headers:AIH({'Content-Type':'application/json'}),body:JSON.stringify(body)});j=await r.json().catch(()=>({}));if(r.status!==503&&r.status!==500)break;await sleep(1500)}
+  if(!r.ok){const m=(r.status===401&&!S.key?'Der Zugang über den Einladungslink gilt nicht mehr – bitte den Link noch einmal öffnen. ':'')+(j.error?.message||'HTTP '+r.status);throw{status:r.status,message:r.status===429?'Gratis-Kontingent gerade aufgebraucht – bitte in einer Minute noch einmal.':m}}
   const c=j.candidates?.[0];const text=(c?.content?.parts||[]).map(p=>p.text||'').join('');
   if(!text)throw{message:c?.finishReason?`Keine Antwort (${c.finishReason})`:'Leere Antwort'};
   const sources=(c.groundingMetadata?.groundingChunks||[]).map(g=>g.web).filter(w=>w&&/^https:\/\//.test(w.uri||'')).map(w=>({url:w.uri,title:w.title||w.uri}));
@@ -88,21 +91,47 @@ const txt=t=>({text:t});
 async function videoPart(file,onStep){const mime=(file.type==='video/quicktime'||/\.mov$/i.test(file.name||''))?'video/mov':(file.type||'video/mp4');
   if(file.size<=18*1024*1024){onStep&&onStep('Video wird vorbereitet …');return{inline_data:{mime_type:mime,data:await toB64(file)}}}
   onStep&&onStep('Video wird zu Gemini hochgeladen …');
-  const st=await fetch(`${GB}/upload/v1beta/files`,{method:'POST',headers:{'x-goog-api-key':S.key,'X-Goog-Upload-Protocol':'resumable','X-Goog-Upload-Command':'start','X-Goog-Upload-Header-Content-Length':String(file.size),'X-Goog-Upload-Header-Content-Type':mime,'Content-Type':'application/json'},body:JSON.stringify({file:{display_name:'teller-video'}})});
+  const st=await fetch(`${AIB()}/upload/v1beta/files`,{method:'POST',headers:{...AIH(),'X-Goog-Upload-Protocol':'resumable','X-Goog-Upload-Command':'start','X-Goog-Upload-Header-Content-Length':String(file.size),'X-Goog-Upload-Header-Content-Type':mime,'Content-Type':'application/json'},body:JSON.stringify({file:{display_name:'teller-video'}})});
   const url=st.headers.get('x-goog-upload-url');if(!st.ok||!url)throw{message:'Großes Video konnte nicht hochgeladen werden. Kürze es auf unter 18 MB und versuch es erneut.'};
   const up=await fetch(url,{method:'POST',headers:{'X-Goog-Upload-Offset':'0','X-Goog-Upload-Command':'upload, finalize'},body:file});const info=await up.json().catch(()=>({}));let f=info.file;if(!f)throw{message:'Upload fehlgeschlagen'};
   await waitFile(f,()=>onStep&&onStep('Gemini verarbeitet das Video …'));return{file_data:{mime_type:mime,file_uri:f.uri}}}
 async function waitFile(f,onStep){let x={name:f.name,state:f.state||'PROCESSING'};
-  for(let i=0;i<70&&x.state==='PROCESSING';i++){onStep&&onStep();await sleep(i<3?1500:2500);const r=await fetch(`${GB}/v1beta/${f.name}`,{headers:{'x-goog-api-key':S.key}});x=await r.json().catch(()=>({}));if(!r.ok)throw{message:'Video ist bei Gemini nicht angekommen'}}
+  for(let i=0;i<70&&x.state==='PROCESSING';i++){onStep&&onStep();await sleep(i<3?1500:2500);const r=await fetch(`${AIB()}/v1beta/${f.name}`,{headers:AIH()});x=await r.json().catch(()=>({}));if(!r.ok)throw{message:'Video ist bei Gemini nicht angekommen'}}
   if(x.state==='FAILED')throw{message:'Gemini konnte das Video nicht verarbeiten'};if(x.state==='PROCESSING')throw{message:'Gemini braucht zu lange für das Video – bitte gleich noch einmal versuchen.'};return x}
 /* ---------- your own link helper (Cloudflare Worker): fetches TikTok/Instagram video + caption ---------- */
 const isSocial=u=>{try{return /(^|\.)(tiktok\.com|instagram\.com|instagr\.am)$/i.test(new URL(u).hostname)}catch(e){return false}};
 const hlpUrl=u=>{u=String(u||'').trim().replace(/\/+$/,'');if(!u)return'';if(!/^https?:\/\//i.test(u))u='https://'+u;return u.replace(/\/(ping|media)$/,'')};
 let HLP_CODE='';
+async function refreshHelper(quiet){if(!S.helper)return null;try{
+    const r=await tmo(fetch(S.helper+'/check',{headers:{'x-matteo-code':S.hlpCode||''}}),12000);const j=await r.json().catch(()=>({}));
+    const p=await tmo(fetch(S.helper+'/ping'),12000).then(x=>x.json()).catch(()=>({}));
+    const info={ai:!!p.ai,code:!!p.code,v:+p.version||1,codeOk:r.ok&&!!j.ok};const ai=!!(j.ai&&r.ok);
+    const ch=ai!==!!S.hlpAI||JSON.stringify(info)!==JSON.stringify(S.hlpInfo||{});S={...S,hlpAI:ai,hlpInfo:info};
+    if(ai&&!S.key&&!S.model){try{S.model=await pickModel('')}catch(e){}}
+    if(ch){await saveS();if(!quiet)render()}
+    if(!ai&&!S.key&&S.hlpCode&&!quiet&&r.status===401)toast('Der Einladungslink gilt nicht mehr – bitte nach einem neuen fragen.');
+    return info}catch(e){return null}}
+const inviteUrl=()=>{const b=location.origin+location.pathname;return `${b}?h=${encodeURIComponent(S.helper.replace(/^https:\/\//,''))}${S.hlpCode?'&c='+encodeURIComponent(S.hlpCode):''}`};
+function shareBox(){const I=S.hlpInfo||{};
+  if(!S.helper)return '';
+  if(I.v&&I.v<2)return `<h4 style="margin:18px 0 4px">Matteo mit anderen teilen</h4><p class="empty">Dein Helfer hat noch die alte Version. Tippe oben auf <b>„Code kopieren“</b>, füge ihn bei Cloudflare unter <b>„Code bearbeiten“</b> neu ein und tippe auf <b>„Bereitstellen“</b>. Danach hier auf „Prüfen“.</p><button class="btn sm soft" data-act="hlpTest">Prüfen</button>`;
+  const steps=`<ol class="how">
+   <li>Bei Cloudflare deinen Worker <b>matteo-helfer</b> öffnen → <b>Einstellungen</b> → <b>Variablen und Geheimnisse</b> → <b>Hinzufügen</b>.</li>
+   <li>Typ <b>Geheimnis</b>, Name <b>GEMINI_KEY</b>, als Wert deinen Gemini-Schlüssel einfügen.${S.key?` <button type="button" class="btn sm soft" data-act="keyCopy">${ic('paste',16)} Meinen Schlüssel kopieren</button>`:''}</li>
+   <li>Noch einmal <b>Hinzufügen</b>: Typ <b>Geheimnis</b>, Name <b>ZUGANGSCODE</b>, als Wert ein Wort deiner Wahl (z. B. <i>pasta-freunde</i>). Dann <b>Bereitstellen</b> bzw. <b>Speichern</b>.</li>
+   <li>Hier auf <b>„Prüfen“</b> tippen und denselben Zugangscode eintragen.</li></ol>`;
+  return `<h4 style="margin:18px 0 4px">${I.ai&&I.codeOk?ic('check',18)+' ':''}Matteo mit anderen teilen</h4>
+  <p class="empty">Wer deinen Einladungslink öffnet, kann Matteo sofort mit KI und Video-Import nutzen – ohne Konto, ohne Schlüssel. Alle nutzen dabei <b>dein</b> Gratis-Kontingent bei Google.</p>
+  ${I.ai&&I.codeOk?`<div class="invite"><input readonly value="${esc(inviteUrl())}" aria-label="Einladungslink" onclick="this.select()"><div class="row wrapx"><button class="btn sm acc" data-act="invShare">${ic('users',18)} Einladungslink teilen</button><button class="btn sm soft" data-act="invCopy">Kopieren</button></div></div>
+   <p class="note">Ohne Zugangscode im Link kommt niemand an deinen Helfer. Willst du jemanden wieder ausladen, ändere bei Cloudflare den ZUGANGSCODE und trage ihn hier neu ein – dann gelten nur neue Links.</p>
+   <details style="margin-top:8px"><summary><b>Zugangscode ändern</b></summary><form data-form="hlpCode" class="row" style="margin-top:8px"><input id="hlpCodeIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Zugangscode" value="${esc(S.hlpCode||'')}"><button class="btn soft">Speichern</button></form></details>`
+  :I.ai?`<p class="empty" style="margin-top:6px">Fast fertig: Trag den <b>ZUGANGSCODE</b> ein, den du bei Cloudflare gewählt hast.</p><form data-form="hlpCode" class="row" style="margin-top:8px"><input id="hlpCodeIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Zugangscode" value="${esc(S.hlpCode||'')}"><button class="btn acc">Prüfen</button></form>`
+  :`<details ${I.v?'open':''} style="margin-top:8px"><summary><b>So schaltest du das Teilen frei (2 Min.)</b></summary>${steps}<button class="btn sm acc" data-act="hlpTest" style="margin-top:6px">Prüfen</button></details>`}
+  <p class="note"><b>Wichtig:</b> Nutze einen Gemini-Schlüssel aus einem Google-Projekt <b>ohne</b> hinterlegte Zahlungsart. Dann kann nichts kosten – ist das Gratis-Kontingent aufgebraucht, sagt Matteo nur „bitte später noch einmal“.</p>`}
 function loadHlpCode(){if(HLP_CODE)return;fetch('helfer/worker.js',{cache:'no-cache'}).then(r=>r.ok?r.text():'').then(t=>{HLP_CODE=t}).catch(()=>{})}
 async function viaHelper(url,t){const pf=/tiktok/i.test(url)?'TikTok':'Instagram';
   IMP.step=`Video wird von ${pf} geholt …`;sheetRender();let m;
-  try{const r=await tmo(fetch(S.helper+'/media',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':S.key},body:JSON.stringify({url})}),100000);m=await r.json()}
+  try{const r=await tmo(fetch(S.helper+'/media',{method:'POST',headers:AIH({'Content-Type':'application/json'}),body:JSON.stringify({url})}),100000);m=await r.json()}
   catch(e){IMP.hlpErr='Dein Helfer war nicht erreichbar.';return null}
   if(!m?.ok){IMP.hlpErr=m?.error||'Der Helfer konnte den Beitrag nicht lesen.';return null}
   if(m.thumbData&&/^data:image\//.test(m.thumbData)){try{IMP.frame=await(await fetch(m.thumbData)).blob()}catch(e){}}
@@ -116,7 +145,7 @@ async function viaHelper(url,t){const pf=/tiktok/i.test(url)?'TikTok':'Instagram
       IMP.step=m.video?'KI sieht sich das Video an …':'KI sieht sich die Bilder an …';sheetRender();
       const what=m.video?`Das ist ein Kochvideo von ${pf}. Sieh dir Bild UND Ton genau an: welche Zutaten werden gezeigt, eingeblendet oder gesagt, in welchen Mengen, und in welchen Schritten wird gekocht?`:`Das sind die Bilder eines Rezept-Beitrags von ${pf} (Zutaten und Schritte stehen oft im Bild).`;
       return await gem({parts:[...files.map(f=>({file_data:{mime_type:f.mime,file_uri:f.uri}})),txt(`${what} Nutze auch die Beschreibung. Schreibe das vollständige Rezept auf. Fehlende Mengen realistisch schätzen und in note erwähnen.${cap}${own}\nimg = null. ${RJSON}`)],json:true})}
-    catch(e){if(!m.caption)throw e}}
+    catch(e){console.warn('Video-Weg fehlgeschlagen:',e?.message||e);if(!m.caption)throw e}}
   if(!m.caption)return null;
   IMP.step='KI liest die Beschreibung …';sheetRender();
   return await gem({parts:[txt(`Das ist die Beschreibung eines Rezept-Beitrags von ${pf} (das Video selbst war nicht abrufbar). Erstelle daraus das Rezept. Fehlende Mengen realistisch schätzen und in note erwähnen.${cap}${own}\nimg = null. ${RJSON}`)],json:true})}
@@ -707,7 +736,7 @@ VIEWS.einstellungen=()=>{const base=location.origin+location.pathname;
   return `<section class="band"><div class="wrap"><h1>Einstellungen</h1></div></section>
   <div class="wrap stackv">
   <section class="card"><div class="row"><h3 class="sp">KI (Google Gemini)</h3>${hasAI()?`<span class="tag">aktiv</span>`:`<span class="tag acc">aus</span>`}</div>
-  ${hasAI()?`<p class="empty">Modell: <b>${esc(S.model||'automatisch')}</b>. Der Schlüssel ist nur auf diesem Handy gespeichert.</p><div class="actions" style="margin-top:10px"><button class="btn soft" data-act="keySheet">Schlüssel ändern</button><button class="btn ghost" data-act="keyDel">Schlüssel entfernen</button></div>`:`<p class="empty">Damit funktionieren Video-Import, Foto-Erkennung, KI-Wochenplan, Angebotssuche und Coach.</p><button class="btn acc" style="margin-top:10px" data-act="keySheet">${ic('spark',20)} Kostenlos einrichten</button>`}</section>
+  ${aiShared()?`<p class="empty">Die KI läuft über deinen <b>Einladungslink</b> – du brauchst keinen eigenen Schlüssel.</p><button class="btn soft" style="margin-top:10px" data-act="keySheet">Eigenen Schlüssel verwenden</button>`:hasAI()?`<p class="empty">Modell: <b>${esc(S.model||'automatisch')}</b>. Der Schlüssel ist nur auf diesem Handy gespeichert.</p><div class="actions" style="margin-top:10px"><button class="btn soft" data-act="keySheet">Schlüssel ändern</button><button class="btn ghost" data-act="keyDel">Schlüssel entfernen</button></div>`:`<p class="empty">Damit funktionieren Video-Import, Foto-Erkennung, KI-Wochenplan, Angebotssuche und Coach.</p><button class="btn acc" style="margin-top:10px" data-act="keySheet">${ic('spark',20)} Kostenlos einrichten</button>`}</section>
   <section class="card" id="remCard"><div class="row"><h3 class="sp">Apple Erinnerungen</h3>${S.remOn?'<span class="tag">aktiv</span>':''}</div>
   <p class="empty">Deine Einkaufsliste landet in der Erinnerungen-App in der Liste <b>„Einkaufsliste“</b>. Apple lässt Webseiten nicht direkt in Erinnerungen schreiben – deshalb läuft das über einen Kurzbefehl, den du einmal anlegst (2 Minuten). Beim Senden öffnet sich kurz die Kurzbefehle-App.</p>
   <details style="margin-top:10px" ${S.remOn?'':'open'}><summary><b>Kurzbefehl einmalig anlegen</b></summary><ol class="how">
@@ -734,7 +763,7 @@ VIEWS.einstellungen=()=>{const base=location.origin+location.pathname;
   <section class="card"><h3>Rezepte aus Instagram & TikTok</h3>
   <p class="empty">Teile ein Rezept-Video, und Matteo macht daraus automatisch ein Rezept mit Zutaten, Schritten, Nährwerten und Personen-Umrechnung. Es landet direkt in „Meine Rezepte“.</p>
   <ol class="how"><li>In Instagram oder TikTok beim Video <b>Teilen → Link kopieren</b>.</li><li>Zu Matteo wechseln – unten erscheint <b>„Rezept-Link kopiert? Einfügen“</b>. Antippen, dann im kleinen iOS-Feld noch einmal <b>Einfügen</b>.</li><li>Fertig: Die KI liest den Beitrag und speichert das Rezept.</li></ol>
-  <div class="hlp" id="hlpBox">${helperBox()}</div>
+  <div class="hlp" id="hlpBox">${helperBox()}</div>${S.hlpAI&&!S.key?'':`<div class="hlp" id="shareBox">${shareBox()}</div>`}
   <label class="row" style="display:flex;margin-top:10px;font-weight:500"><input type="checkbox" id="clipBar" ${S.clipBar===false?'':'checked'}> „Einfügen“-Leiste beim Öffnen zeigen</label>
   <label class="row" style="display:flex;margin-top:8px;font-weight:500"><input type="checkbox" id="impAuto" ${S.impAuto===false?'':'checked'}> Rezepte aus Links sofort speichern (ohne Vorschau)</label>
   <details style="margin-top:12px"><summary><b>Direkt im Teilen-Menü (Kurzbefehl)</b></summary>
@@ -1069,8 +1098,11 @@ const ACT={
   hlpGo:()=>{closeSheet();location.hash='einstellungen';setTimeout(()=>{const b=$('#hlpBox');b&&b.scrollIntoView({behavior:'smooth',block:'start'})},350)},
   hlpCopy:()=>{const done=()=>toast('Code kopiert – jetzt bei Cloudflare einfügen');const fail=()=>toast('Kopieren ging nicht – öffne „hier zum Ansehen“ und kopiere ihn dort');
     try{if(HLP_CODE)navigator.clipboard.writeText(HLP_CODE).then(done,fail);else navigator.clipboard.write([new ClipboardItem({'text/plain':fetch('helfer/worker.js').then(r=>r.text()).then(t=>{HLP_CODE=t;return new Blob([t],{type:'text/plain'})})})]).then(done,fail)}catch(e){fail()}},
-  hlpTest:async()=>{try{const r=await tmo(fetch(S.helper+'/ping'),12000);const j=await r.json();if(j?.name!=='matteo-helfer')throw 0;toast('Helfer antwortet – alles bereit')}catch(e){toast('Helfer antwortet nicht. Ist die Adresse richtig?')}},
-  hlpDel:()=>{S={...S,helper:''};saveS();toast('Helfer getrennt');render()},
+  hlpTest:async()=>{const i=await refreshHelper(true);render();if(!i)return toast('Helfer antwortet nicht. Ist die Adresse richtig?');toast(i.v<2?'Helfer läuft – aber bitte den neuen Code einfügen':i.ai?(i.codeOk?'Helfer und geteilte KI bereit':'Helfer bereit – jetzt den Zugangscode eintragen'):'Helfer antwortet – alles bereit')},
+  invShare:async()=>{const u=inviteUrl();try{if(navigator.share){await navigator.share({title:'Matteo – Essensplaner',text:'Probier mal Matteo, meinen Essensplaner mit KI:',url:u});return}}catch(e){if(e?.name==='AbortError')return}ACT.invCopy()},
+  invCopy:()=>{navigator.clipboard?.writeText(inviteUrl()).then(()=>toast('Einladungslink kopiert'),()=>toast('Kopieren ging nicht – halte das Feld gedrückt'))},
+  keyCopy:()=>{navigator.clipboard?.writeText(S.key).then(()=>toast('Schlüssel kopiert – bei Cloudflare als Wert einfügen'),()=>toast('Kopieren ging nicht'))},
+  hlpDel:()=>{S={...S,helper:'',hlpAI:false,hlpInfo:null,hlpCode:''};saveS();toast('Helfer getrennt');render()},
   pasteLink:async()=>{const u=await readClipboardUrl();if(u===null){IMP.err='Kein Zugriff auf die Zwischenablage – halte im Feld gedrückt und wähle „Einfügen“.'}else if(!u){IMP.err='In der Zwischenablage ist kein Link.'}else{IMP.url=u;IMP.err=''}sheetRender()},
   impSave:async()=>{const r=IMP.res;await finishImport(r);closeSheet();RT='mine';RF='alle';render();DR={id:r.id,por:Math.max(1,prof().people)};openSheet(recipeSheet,true);toast('Rezept gespeichert')},
   impDiscard:()=>{IMP.res=null;sheetRender()},
@@ -1100,10 +1132,11 @@ const ACT={
 
 /* ---------- forms ---------- */
 const FORMS={
+  hlpCode:async()=>{const c=$('#hlpCodeIn').value.trim();S={...S,hlpCode:c};await saveS();const i=await refreshHelper(true);render();toast(i?.codeOk?'Zugangscode stimmt – Einladungslink ist bereit':'Der Zugangscode stimmt nicht mit Cloudflare überein')},
   helper:async()=>{const u=hlpUrl($('#hlpIn').value);if(!u)return;const b=$('[data-form=helper] button');if(b){b.disabled=true;b.innerHTML='<i class="spin"></i>'}
     try{const r=await tmo(fetch(u+'/ping'),12000);const j=await r.json().catch(()=>null);
       if(j?.name!=='matteo-helfer')throw{message:'Unter dieser Adresse läuft nicht der Matteo-Helfer. Hast du den Code eingefügt und auf „Bereitstellen“ getippt?'};
-      S={...S,helper:u};await saveS();toast('Helfer verbunden');render()}
+      S={...S,helper:u};await saveS();await refreshHelper(true);toast('Helfer verbunden');render()}
     catch(e){toast(e?.message||'Helfer nicht erreichbar – prüfe die Adresse (endet auf .workers.dev).');if(b){b.disabled=false;b.textContent='Verbinden'}}},
   spoon:async()=>{const k=$('#spIn').value.trim();if(!k||k.startsWith('••'))return;try{const r=await tmo(fetch(SPA+'/recipes/complexSearch?number=1&query=pasta&apiKey='+encodeURIComponent(k)),15000);if(r.status===401)throw new Error('Schlüssel ungültig');if(r.status===402)throw new Error('Tageslimit schon erreicht');if(!r.ok)throw new Error('Fehler '+r.status);S={...S,spoon:k};await saveS();SP={res:{},busy:'',err:'',list:[]};toast('Spoonacular verbunden – tausende Rezepte mehr');spSearch('');render()}catch(e){toast('Spoonacular: '+(e.message||'nicht erreichbar'))}},
   calSave:()=>{const g=id=>$('#'+id);const c={meals:g('cMeals').checked,water:g('cWater').checked,weigh:g('cWeigh').checked,week:g('cWeek').checked,tB:g('cTB').value||'08:00',tL:g('cTL').value||'12:30',tD:g('cTD').value||'18:30'};S={...S,cal:c};saveS();toast('Gespeichert')},
@@ -1395,8 +1428,11 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){hiddenAt=D
     if(st)for(const k in D)if(st[k]&&typeof st[k]==='object')D[k]=st[k];if(se)S=Object.assign(S,se);if(Array.isArray(ch))chat=ch;for(const[k,b]of Object.entries(imgs||{}))IMG[k]=URL.createObjectURL(b)}
   catch(e){console.warn(e);toast('Speicher nicht verfügbar – Daten gehen beim Schließen verloren.')}
   $('#topAi').innerHTML=ic('spark');$('#topMore').innerHTML=ic('menu');
+  const q1=new URLSearchParams(location.search);const opened=q1.get('url')||q1.get('text')||q1.get('title');
+  if(q1.get('h')){const h=hlpUrl(q1.get('h'));const c=(q1.get('c')||'').slice(0,100);if(/^https:\/\/[\w.-]+(:\d+)?$/.test(h)&&(h!==S.helper||c!==(S.hlpCode||''))){S={...S,helper:h,hlpCode:c,hlpAI:false};await saveS();await refreshHelper(true)}}
+  else if(S.helper)refreshHelper();
   go();
-  if(!D.profile.me&&!D.meta.onb&&!location.search)startOnb();else if(!location.search&&S.clipBar!==false)setTimeout(showClip,900);
+  if(!D.profile.me&&!D.meta.onb&&!opened)startOnb();else if(!opened&&S.clipBar!==false)setTimeout(showClip,900);
   /* shared from another app (Android share target) or opened with ?url= */
   const q=new URLSearchParams(location.search);const shared=q.get('url')||firstUrl(q.get('text'))||firstUrl(q.get('title'));
   if(shared||q.get('text')){history.replaceState(null,'',location.pathname+location.hash);route='rezepte';render();openImport('link',shared,!!shared);if(!shared&&q.get('text')){IMP.text=q.get('text');sheetRender()}}
