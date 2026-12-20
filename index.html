@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Matteo</title>
+<meta name="description" content="Matteo – Essensplaner, Kalorienzähler und Rezeptsammlung mit KI-Import aus Instagram- und TikTok-Videos.">
+<meta name="theme-color" content="#1d5a3d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Matteo">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/favicon.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="#heute"><img src="icons/favicon.png" width="30" height="30" alt="">Matteo</a>
+  <span class="sp"></span>
+  <a class="icon" href="#coach" aria-label="KI-Coach" id="topAi"></a>
+  <a class="icon" href="#mehr" aria-label="Mehr und Einstellungen" id="topMore"></a>
+</div></header>
+<main id="view"><div class="wrap stackv"><p>Matteo wird geladen …</p></div></main>
+<nav id="nav" aria-label="Hauptnavigation"><div class="wrap" id="navw"></div></nav>
+<div id="sheet" hidden><div class="scrim" data-act="closeSheet"></div><section class="panel" role="dialog" aria-modal="true" aria-label="Details"><div class="grab"></div><button class="icon close" data-act="closeSheet" aria-label="Schließen" id="sheetX"></button><div id="sheetBody"></div></section></div>
+<div id="cook" hidden></div>
+<div id="onb" hidden role="dialog" aria-modal="true" aria-label="Einrichtung"></div>
+<div id="clip" hidden><span>Rezept-Link aus Instagram oder TikTok kopiert?</span><button class="btn sm acc" data-act="clipPaste">Einfügen</button><button class="icon" data-act="clipHide" aria-label="Ausblenden" id="clipX"></button></div>
+<div id="toast" hidden role="status"><span id="toastMsg"></span><button id="toastUndo" hidden>Rückgängig</button></div>
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

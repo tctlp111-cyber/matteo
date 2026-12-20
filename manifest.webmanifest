@@ -1,0 +1,26 @@
+{
+  "name": "Matteo – Essensplaner",
+  "short_name": "Matteo",
+  "description": "Essensplaner, Kalorienzähler und Rezeptsammlung mit KI-Import aus Instagram- und TikTok-Videos.",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#1d5a3d",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ],
+  "share_target": {
+    "action": "./",
+    "method": "GET",
+    "params": {"title": "title", "text": "text", "url": "url"}
+  },
+  "shortcuts": [
+    {"name": "Rezept importieren", "url": "./#import"},
+    {"name": "Einkaufsliste", "url": "./#einkauf"}
+  ]
+}
